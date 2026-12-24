@@ -6,7 +6,7 @@
 # below connects that to the radio's TCP serial port.
 #
 # Runs on the node's own network (hostNetwork, privileged) because a border router has to route IPv6 for the Thread
-# mesh and answer mDNS on the LAN. That also means it is pinned to one node (nodeSelector) and uses node ports 8081/8082.
+# mesh and answer mDNS on the LAN. That also means it uses node ports 8081/8082 (the Matter server does not need to be on the same node).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -15,12 +15,20 @@ metadata:
 data:
   tcp2stdio.py: |
     #!/usr/bin/env python3
-    """Connect stdin/stdout (the pty from otbr-agent's forkpty radio URL) to a TCP serial endpoint."""
+    """Connect stdin/stdout (the pty from otbr-agent's forkpty radio URL) to a TCP serial endpoint.
+
+    Reconnects to the radio on any TCP-side error or disconnect instead of exiting: otbr-agent treats
+    this process dying (pty EOF) as a fatal, unrecoverable RCP failure and aborts, which tears down the
+    whole Thread mesh and the host's route to it. Reconnecting keeps the pty open through a transient
+    network blip so otbr-agent's own frame-level retries can ride it out instead of the whole container
+    being restarted.
+    """
     import os
     import select
     import socket
     import sys
     import termios
+    import time
     import tty
 
     host, port = sys.argv[1], int(sys.argv[2])
@@ -30,21 +38,50 @@ data:
         tty.setraw(0, termios.TCSANOW)
     except termios.error:
         pass
-    sock = socket.create_connection((host, port), timeout=10)
-    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-    sock.settimeout(None)
+
+    def connect():
+        while True:
+            try:
+                s = socket.create_connection((host, port), timeout=10)
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                s.settimeout(None)
+                return s
+            except OSError as exc:
+                print(f"tcp2stdio: connect to {host}:{port} failed ({exc}), retrying", file=sys.stderr)
+                time.sleep(2)
+
+    sock = connect()
     while True:
-        ready, _, _ = select.select([0, sock], [], [])
+        try:
+            ready, _, _ = select.select([0, sock], [], [])
+        except OSError:
+            sock.close()
+            sock = connect()
+            continue
         if 0 in ready:
             data = os.read(0, 4096)
             if not data:
                 break
-            sock.sendall(data)
+            try:
+                sock.sendall(data)
+            except OSError as exc:
+                print(f"tcp2stdio: send failed ({exc}), reconnecting", file=sys.stderr)
+                sock.close()
+                sock = connect()
         if sock in ready:
-            data = sock.recv(4096)
+            try:
+                data = sock.recv(4096)
+            except OSError as exc:
+                print(f"tcp2stdio: recv failed ({exc}), reconnecting", file=sys.stderr)
+                sock.close()
+                sock = connect()
+                continue
             if not data:
-                break
+                print("tcp2stdio: radio closed connection, reconnecting", file=sys.stderr)
+                sock.close()
+                sock = connect()
+                continue
             os.write(1, data)
 ---
 apiVersion: apps/v1
@@ -53,7 +90,8 @@ metadata:
   name: otbr
   namespace: otbr
 spec:
-  replicas: 1
+  # 0 while otbr-bnutzer is the active border router (trial, see README). Scale up only after scaling otbr-bnutzer to 0.
+  replicas: 0
   strategy:
     # hostNetwork ports and one radio connection: never run two at once
     type: Recreate
@@ -67,9 +105,29 @@ spec:
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
-      nodeSelector:
-        # OTBR and the Matter server share this node's network, so they must stay on the same node
-        kubernetes.io/hostname: e2
+      affinity:
+        # Prefers e2 but may run on any node (tested on e1 on 2026-11-10: same dataset, back to `router` in ~1 min,
+        # all Matter nodes online). The Matter server does not depend on this node (tested split: Matter on e1/hs, OTBR on e2).
+        # (An earlier hs attempt crash-looped with "spinel_driver.cpp:87 Init() Failure"; that was not
+        # reproduced on e1, see troubleshooting/2026-11-10-hass-zigbee2mqtt-automation-triggers.md.)
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: ["e2"]
+      # Reschedule after ~30 s instead of the default 300 s if the node dies.
+      tolerations:
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
       terminationGracePeriodSeconds: 30
       volumes:
         - name: otbr-nfs
@@ -81,7 +139,8 @@ spec:
             defaultMode: 0555
       containers:
         - name: otbr
-          image: openthread/otbr@sha256:329299a92dd3554adfa324c2a1e5c5ebf8cbc0e47c53f01f7a6dbe16de7548e2
+          # tag + digest so Renovate can raise PRs for new builds (the image only publishes `latest`)
+          image: openthread/otbr:latest@sha256:cada244b39d1f43cb12d5f93694b4621db3b51c28219a05bbffac0f898d1403e
           imagePullPolicy: IfNotPresent
           args:
             - --radio-url
@@ -112,19 +171,27 @@ spec:
             - name: radio-bridge
               mountPath: /bridge
               readOnly: true
+          # otbr-agent exits when a single radio command times out ("radio tx timeout" -> HandleRcpTimeout), which
+          # takes the whole Thread mesh down until the container is back. Make that outage as short as possible:
+          # the startup probe gives a slow start up to 3 min, after that a dead agent is detected in 30 s (it used to
+          # take initialDelay 120 s + 4 x 30 s) and the container is restarted immediately.
+          startupProbe:
+            exec:
+              command: ["ot-ctl", "state"]
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 18
           readinessProbe:
             exec:
               command: ["ot-ctl", "state"]
-            initialDelaySeconds: 60
-            periodSeconds: 20
+            periodSeconds: 10
             timeoutSeconds: 10
           livenessProbe:
             exec:
               command: ["ot-ctl", "state"]
-            initialDelaySeconds: 120
-            periodSeconds: 30
+            periodSeconds: 10
             timeoutSeconds: 10
-            failureThreshold: 4
+            failureThreshold: 3
 ---
 apiVersion: v1
 kind: Service
@@ -133,7 +200,7 @@ metadata:
   namespace: otbr
 spec:
   selector:
-    app: otbr
+    app: otbr-bnutzer
   ports:
     - name: rest
       protocol: TCP
@@ -143,3 +210,36 @@ spec:
       protocol: TCP
       port: 8082
       targetPort: 8082
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: otbr
+  namespace: otbr
+spec:
+  ingressClassName: traefik-external
+  entryPoints:
+    - websecure
+  routes:
+    # Web UI (8082) only - the REST API (8081) used by Home Assistant is reached via the
+    # Service directly, not through this ingress.
+    # Authentik: Proxy Provider "Thread (OTBR)" / application `thread-otbr` (forward_single) is registered and
+    # attached to the embedded outpost. The outpost callback path must be answered by the outpost directly
+    # (no forward-auth middleware), same pattern as hass.
+    - match: Host(`thread.umhomelab.com`) && PathPrefix(`/outpost.goauthentik.io/`)
+      kind: Rule
+      priority: 110
+      services:
+        - name: authentik-server
+          namespace: auth
+          port: 80
+    - match: Host(`thread.umhomelab.com`)
+      kind: Rule
+      middlewares:
+        - name: authentik
+          namespace: auth
+      services:
+        - name: otbr
+          namespace: otbr
+          port: 8082
+  tls: {}

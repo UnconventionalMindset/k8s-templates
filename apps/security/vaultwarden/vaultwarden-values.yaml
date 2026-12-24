@@ -1,43 +1,30 @@
 image:
-  repository: ghcr.io/dani-garcia/vaultwarden
-  tag: "1.37.3-alpine"
+  tag: "1.37.5-alpine"
+  extraVars:
+    - key: EMAIL_ATTEMPTS_LIMIT
+      value: "5"
+    - key: EMAIL_EXPIRATION_TIME
+      value: "300"
+    - key: WEBSOCKET_ENABLED
+      value: "true"
+    - key: PASSWORD_HINTS_ALLOWED
+      value: "false"
 
-controller:
-  strategy: RollingUpdate
+domain: "https://password.umhomelab.com"
+signupsAllowed: true
+showPassHint: "false"
 
-env:
-  DOMAIN: "https://password.umhomelab.com"
-  SIGNUPS_ALLOWED: "true"
-  EMAIL_ATTEMPTS_LIMIT: "5"
-  EMAIL_EXPIRATION_TIME: "300"
-  PASSWORD_HINTS_ALLOWED: "false"
-  WEBSOCKET_ENABLED: "true"
-  ENABLE_DB_WAL: "false"
-  ROCKET_PORT: "8080"
-  DATABASE_URL:
-    valueFrom:
-      secretKeyRef:
-        name: vaultwarden
-        key: database-url
-  ADMIN_TOKEN:
-    valueFrom:
-      secretKeyRef:
-        name: vaultwarden
-        key: admin-token
+rocket:
+  port: "8080"
 
-service:
-  main:
-    ports:
-      http:
-        port: 80
-        targetPort: 8080
+database:
+  type: postgresql
+  existingSecret: vaultwarden-creds
+  existingSecretKey: database-url
 
-persistence:
-  data:
-    enabled: true
-    type: emptyDir
+adminToken:
+  existingSecret: vaultwarden-creds
+  existingSecretKey: admin-token
 
-podSecurityContext:
-  runAsUser: 65534
-  runAsGroup: 65534
-  fsGroup: 65534
+ingress:
+  enabled: false

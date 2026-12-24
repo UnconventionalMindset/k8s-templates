@@ -27,9 +27,46 @@ spec:
         - name: homarr-config-nfs
           persistentVolumeClaim:
             claimName: homarr-config-nfs
+        # nginx (started by the v2 image's run.sh) writes into these paths, which are root-owned in the image.
+        # emptyDirs are seeded from the image by the nginx-seed init container below.
+        - name: nginx-etc
+          emptyDir: {}
+        - name: nginx-lib
+          emptyDir: {}
+        - name: nginx-log
+          emptyDir: {}
+        - name: nginx-cache
+          emptyDir: {}
+        - name: nginx-run
+          emptyDir: {}
+      initContainers:
+        # Copies the image's nginx defaults into writable volumes. Runs as the same non-root user as the app.
+        - name: nginx-seed
+          image: ghcr.io/homarr-labs/homarr:v2.14.0
+          command: ["sh", "-c"]
+          # /etc/nginx is copied from the image (config template, mime.types). /var/lib/nginx is recreated
+          # with the layout nginx expects: tmp/ for request bodies, and symlinks the image ships with
+          # (logs -> /var/log/nginx, run -> /run/nginx). The image's own copy is not readable by UID 1000.
+          args:
+            - >-
+              cp -r /etc/nginx/. /seed/etc-nginx/ &&
+              mkdir -p /seed/var-lib-nginx/tmp /seed/var-lib-nginx/html &&
+              ln -sfn /var/log/nginx /seed/var-lib-nginx/logs &&
+              ln -sfn /run/nginx /seed/var-lib-nginx/run
+          securityContext:
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+            privileged: false
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: nginx-etc
+              mountPath: /seed/etc-nginx
+            - name: nginx-lib
+              mountPath: /seed/var-lib-nginx
       containers:
         - name: homarr
-          image: ghcr.io/homarr-labs/homarr:v1.77.2
+          image: ghcr.io/homarr-labs/homarr:v2.14.0
           securityContext:
             runAsGroup: 1000
             runAsNonRoot: true
@@ -41,11 +78,21 @@ spec:
             - name: homarr-config-nfs
               mountPath: /appdata
               subPath: "config/"
+            - name: nginx-etc
+              mountPath: /etc/nginx
+            - name: nginx-lib
+              mountPath: /var/lib/nginx
+            - name: nginx-log
+              mountPath: /var/log/nginx
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            - name: nginx-run
+              mountPath: /run/nginx
           env:
             - name: AUTH_PROVIDER
               value: oidc
             - name: BASE_URL
-              value: umhomelab.com
+              value: https://umhomelab.com
             - name: AUTH_OIDC_URI
               valueFrom:
                 secretKeyRef:

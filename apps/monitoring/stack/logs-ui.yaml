@@ -1,0 +1,50 @@
+# VictoriaLogs' built-in web UI (vmui) as https://logs.umhomelab.com, behind Authentik.
+# Only the read-only query paths (/select/...) are routed; ingest (/insert) and internal endpoints are not.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: logs-ui-root-redirect
+  namespace: monitoring
+spec:
+  redirectRegex:
+    regex: ^https://logs\.umhomelab\.com/?$
+    replacement: https://logs.umhomelab.com/select/vmui/
+    permanent: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: logs-ui
+  namespace: monitoring
+spec:
+  ingressClassName: traefik-external
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`logs.umhomelab.com`) && PathPrefix(`/outpost.goauthentik.io/`)
+      kind: Rule
+      priority: 110
+      services:
+        - name: authentik-server
+          namespace: auth
+          port: 80
+    - match: Host(`logs.umhomelab.com`) && PathPrefix(`/select/`)
+      kind: Rule
+      priority: 100
+      middlewares:
+        - name: authentik
+          namespace: auth
+      services:
+        - name: vlsingle-vm
+          port: 9428
+    - match: Host(`logs.umhomelab.com`) && Path(`/`)
+      kind: Rule
+      priority: 90
+      middlewares:
+        - name: authentik
+          namespace: auth
+        - name: logs-ui-root-redirect
+      services:
+        - name: vlsingle-vm
+          port: 9428
+  tls: {}

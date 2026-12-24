@@ -34,6 +34,9 @@ spec:
         - name: kopia-files
           persistentVolumeClaim:
             claimName: kopia-files-nfs
+        - name: kopia-k8s
+          persistentVolumeClaim:
+            claimName: kopia-k8s-nfs
       containers:
         - name: kopia
           image: docker.io/kopia/kopia:0.23.1
@@ -51,6 +54,9 @@ spec:
             - --address=0.0.0.0:51515
             - --without-password
             - --allow-extremely-dangerous-unauthenticated-server-on-the-network
+            # logs go to stdout only (collected by vlagent -> VictoriaLogs); no log files on kopia-app-nfs
+            - --disable-file-logging
+            - --disable-content-log
           ports:
             - containerPort: 51515
               name: web
@@ -71,6 +77,8 @@ spec:
               mountPath: /backups/data
             - name: kopia-files
               mountPath: /backups/files
+            - name: kopia-k8s
+              mountPath: /backups/k8s
           env:
             - name: USER
               value: "1000"

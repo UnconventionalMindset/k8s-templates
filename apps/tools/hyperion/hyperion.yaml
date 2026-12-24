@@ -1,0 +1,121 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hyperion
+  namespace: tools
+  labels:
+    app: hyperion
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: hyperion
+  template:
+    metadata:
+      labels:
+        app: hyperion
+    spec:
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: hyperion-config
+      containers:
+        - name: hyperion
+          # Third-party community image (not the official Hyperion project). Pin a tag once verified.
+          image: foorschtbar/hyperion:latest
+          ports:
+            - name: flatbuffer
+              containerPort: 19400   # PicCap streams frames here (raw TCP)
+              protocol: TCP
+            - name: json
+              containerPort: 19444
+              protocol: TCP
+            - name: protobuf
+              containerPort: 19445
+              protocol: TCP
+            - name: web
+              containerPort: 8090    # Hyperion web UI (HTTP/WebSocket)
+              protocol: TCP
+            - name: web-tls
+              containerPort: 8092    # Hyperion web UI (HTTPS/secure WebSocket)
+              protocol: TCP
+          env:
+            - name: TZ
+              value: Europe/Zurich
+          volumeMounts:
+            - name: config
+              # Hyperion.ng keeps its settings DB and custom effects here (not /config)
+              mountPath: /root/.hyperion
+          readinessProbe:
+            tcpSocket:
+              port: 8090
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+---
+# Web UI, reached through Traefik (see IngressRoute below)
+apiVersion: v1
+kind: Service
+metadata:
+  name: hyperion-svc
+  namespace: tools
+spec:
+  selector:
+    app: hyperion
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: 8090
+    # Raw JSON-RPC used by the Home Assistant Hyperion integration (default port 19444)
+    - name: json
+      protocol: TCP
+      port: 19444
+      targetPort: 19444
+---
+# Raw TCP flatbuffer endpoint for PicCap on the TV. IngressRoute is HTTP-only,
+# so this uses a MetalLB LoadBalancer IP on the LAN instead.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hyperion-flatbuffer
+  namespace: tools
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: 192.168.31.247
+spec:
+  type: LoadBalancer
+  selector:
+    app: hyperion
+  ports:
+    - name: flatbuffer
+      protocol: TCP
+      port: 19400
+      targetPort: 19400
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: hyperion
+  namespace: tools
+spec:
+  ingressClassName: traefik-external
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`hyperion.umhomelab.com`) || Host(`www.hyperion.umhomelab.com`)
+      kind: Rule
+      middlewares:
+        - name: authentik
+          namespace: auth
+      services:
+        - name: hyperion-svc
+          namespace: tools
+          port: 80
+  tls: {}

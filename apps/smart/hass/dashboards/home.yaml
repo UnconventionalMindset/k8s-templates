@@ -1,0 +1,978 @@
+# Adaptive Home dashboard (phone + desktop): `sections` views reflow 1 -> 4 columns, a few cards use
+# the core `screen` visibility condition. YAML-mode dashboard registered in /config/configuration.yaml
+# (see README.md). The 'Front door' section stays hidden until the Reolink camera entity below exists.
+title: Home
+views:
+- title: Home
+  path: home
+  icon: mdi:home-heart
+  type: sections
+  max_columns: 4
+  dense_section_placement: true
+  sections:
+  - type: grid
+    column_span: 4
+    cards:
+    - type: custom:mushroom-title-card
+      title: '{{ ''Good morning'' if now().hour < 12 else ''Good afternoon'' if now().hour < 18 else ''Good evening'' }}'
+      subtitle: '{{ now().strftime(''%A, %-d %B'') }}'
+    - type: custom:mushroom-chips-card
+      alignment: start
+      chips:
+      - type: weather
+        entity: weather.forecast_home
+        show_conditions: true
+        show_temperature: true
+      - type: template
+        icon: mdi:lightbulb-group
+        icon_color: amber
+        content: '{{ states.light | selectattr(''state'',''eq'',''on'') | rejectattr(''attributes.entity_id'',''defined'')
+          | list | count }} on'
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-home/rooms
+      - type: template
+        entity: climate.roomthermostat_connected
+        icon: mdi:thermostat
+        icon_color: '{{ ''deep-orange'' if is_state(''climate.roomthermostat_connected'',''heat'') else ''blue'' if is_state(''climate.roomthermostat_connected'',''cool'')
+          else ''disabled'' }}'
+        content: '{{ state_attr(''climate.roomthermostat_connected'',''current_temperature'') | default(''–'', true) }}°'
+      - type: template
+        icon: mdi:flash
+        icon_color: yellow
+        content: '{{ states(''sensor.shellypro3em_e08cfe95bc6c_power'') | float(0) | round(0) | int }} W'
+        tap_action:
+          action: navigate
+          navigation_path: /dashboard-home/energy
+      - type: template
+        entity: binary_sensor.entrance_parasoll_contact
+        icon: '{{ ''mdi:door-open'' if is_state(''binary_sensor.entrance_parasoll_contact'',''on'') else ''mdi:door-closed''
+          }}'
+        icon_color: '{{ ''red'' if is_state(''binary_sensor.entrance_parasoll_contact'',''on'') else ''green'' }}'
+        content: '{{ ''Front door open'' if is_state(''binary_sensor.entrance_parasoll_contact'',''on'') else ''Front door''
+          }}'
+      - type: entity
+        entity: person.jacopo
+        use_entity_picture: true
+        content_info: none
+      - type: entity
+        entity: person.tatjana
+        use_entity_picture: true
+        content_info: none
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Front door
+      heading_style: title
+      icon: mdi:cctv
+    - type: picture-entity
+      entity: camera.front_door_fluent
+      name: Front door
+      camera_view: live
+      show_state: false
+      show_name: true
+      aspect_ratio: 16x9
+      grid_options:
+        columns: full
+    visibility:
+    - condition: state
+      entity: camera.front_door_fluent
+      state:
+      - idle
+      - streaming
+      - recording
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Rooms
+      heading_style: title
+      icon: mdi:floor-plan
+    - type: custom:mushroom-template-card
+      primary: Living Room
+      secondary: '{% set on = area_entities(''living_room'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:sofa
+      icon_color: '{% set on = area_entities(''living_room'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: living_room
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Kitchen
+      secondary: '{% set on = area_entities(''kitchen'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:silverware-fork-knife
+      icon_color: '{% set on = area_entities(''kitchen'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: kitchen
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Bedroom
+      secondary: '{% set on = area_entities(''bedroom'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:bed-king
+      icon_color: '{% set on = area_entities(''bedroom'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: bedroom
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Kids
+      secondary: '{% set on = area_entities(''kids'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:teddy-bear
+      icon_color: '{% set on = area_entities(''kids'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: kids
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Office
+      secondary: '{% set on = area_entities(''studio'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:desk
+      icon_color: '{% set on = area_entities(''studio'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: studio
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Bathroom
+      secondary: '{% set on = area_entities(''bathroom'') | select(''match'',''^(light[.]|switch[.]shelly|fan[.]bathroom_fan$)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:bathtub
+      icon_color: '{% set on = area_entities(''bathroom'') | select(''match'',''^(light[.]|switch[.]shelly|fan[.]bathroom_fan$)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: bathroom
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Shower
+      secondary: '{% set on = area_entities(''shower'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:shower-head
+      icon_color: '{% set on = area_entities(''shower'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: shower
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Corridor
+      secondary: '{% set on = area_entities(''corridor'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:wall-sconce-flat
+      icon_color: '{% set on = area_entities(''corridor'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: corridor
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Passage
+      secondary: '{% set on = area_entities(''passage'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:walk
+      icon_color: '{% set on = area_entities(''passage'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: passage
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Entrance
+      secondary: '{% set on = area_entities(''entrance'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:door
+      icon_color: '{% set on = area_entities(''entrance'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: entrance
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Reduit
+      secondary: '{% set on = area_entities(''reduit'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:package-variant-closed
+      icon_color: '{% set on = area_entities(''reduit'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: light.toggle
+        target:
+          area_id: reduit
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+    - type: custom:mushroom-template-card
+      primary: Garden
+      secondary: '{% set on = area_entities(''garden'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ (on ~ '' on'') if on else ''Off'' }}'
+      icon: mdi:flower
+      icon_color: '{% set on = area_entities(''garden'') | select(''match'',''^(light[.]|switch[.]shelly)'') | select(''is_state'',''on'')
+        | list | count %}{{ ''amber'' if on else ''disabled'' }}'
+      layout: vertical
+      fill_container: true
+      tap_action:
+        action: perform-action
+        perform_action: switch.toggle
+        target:
+          entity_id: switch.shelly1pmminig4_a085e3b18950
+      hold_action:
+        action: navigate
+        navigation_path: /dashboard-home/rooms
+      grid_options:
+        columns: 4
+        rows: 2
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Climate
+      heading_style: title
+      icon: mdi:home-thermometer
+    - type: custom:mushroom-climate-card
+      entity: climate.roomthermostat_connected
+      show_temperature_control: true
+      collapsible_controls: false
+      hvac_modes:
+      - 'off'
+      - heat
+      - cool
+      layout: horizontal
+    - type: custom:mini-graph-card
+      name: Temperature
+      hours_to_show: 24
+      points_per_hour: 2
+      line_width: 3
+      smoothing: true
+      animate: true
+      show:
+        fill: fade
+        legend: true
+        points: false
+      entities:
+      - entity: sensor.roomthermostat_connected_temperature
+        name: Living
+      - entity: sensor.passage_motion_sensor_kids_temperature
+        name: Passage
+      - entity: sensor.shower_nodon_sensor_temperature
+        name: Shower
+      - entity: sensor.bathroom_nodon_temperature
+        name: Bathroom
+    - type: weather-forecast
+      entity: weather.forecast_home
+      show_current: true
+      show_forecast: true
+      forecast_type: daily
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Now playing
+      heading_style: title
+      icon: mdi:speaker
+    - type: custom:mushroom-media-player-card
+      entity: media_player.unnamed_room
+      name: Living Room
+      use_media_info: true
+      media_controls:
+      - on_off
+      - shuffle
+      - previous
+      - play_pause_stop
+      - next
+      - repeat
+      volume_controls:
+      - volume_mute
+      - volume_set
+      - volume_buttons
+      collapsible_controls: true
+      fill_container: true
+    - type: custom:mushroom-media-player-card
+      entity: media_player.bedroom
+      name: Bedroom
+      use_media_info: true
+      media_controls:
+      - on_off
+      - previous
+      - play_pause_stop
+      - next
+      volume_controls:
+      - volume_set
+      collapsible_controls: true
+      fill_container: true
+    - type: custom:mushroom-media-player-card
+      entity: media_player.lg_webos_smart_tv
+      name: TV
+      use_media_info: true
+      media_controls:
+      - on_off
+      volume_controls:
+      - volume_buttons
+      collapsible_controls: true
+      fill_container: true
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Home care
+      heading_style: title
+      icon: mdi:washing-machine
+    - type: custom:mushroom-vacuum-card
+      entity: vacuum.s7_maxv
+      icon_animation: true
+      commands:
+      - start_pause
+      - stop
+      - return_home
+      - locate
+      fill_container: true
+    - type: custom:mushroom-template-card
+      primary: Washing machine
+      secondary: '{{ states(''sensor.washing_machine_operation_state'') | replace(''_'','' '') | title }}{% if is_number(states(''sensor.washing_machine_program_progress''))
+        %} · {{ states(''sensor.washing_machine_program_progress'') | int }}%{% endif %}'
+      icon: mdi:washing-machine
+      icon_color: '{{ ''green'' if states(''sensor.washing_machine_operation_state'') in [''run'',''inactive_run'',''active'',''delayed_start'']
+        else ''disabled'' }}'
+      fill_container: true
+      tap_action:
+        action: more-info
+      entity: sensor.washing_machine_operation_state
+    - type: custom:mushroom-template-card
+      primary: Dryer
+      secondary: '{{ states(''sensor.dryer_operation_state'') | replace(''_'','' '') | title }}{% if is_number(states(''sensor.dryer_program_progress''))
+        %} · {{ states(''sensor.dryer_program_progress'') | int }}%{% endif %}'
+      icon: mdi:tumble-dryer
+      icon_color: '{{ ''green'' if states(''sensor.dryer_operation_state'') in [''run'',''inactive_run'',''active'',''delayed_start'']
+        else ''disabled'' }}'
+      fill_container: true
+      tap_action:
+        action: more-info
+      entity: sensor.dryer_operation_state
+    - type: custom:mushroom-template-card
+      primary: Oven
+      secondary: '{{ states(''sensor.oven_operation_state'') | replace(''_'','' '') | title }}{% if is_number(states(''sensor.oven_program_progress''))
+        %} · {{ states(''sensor.oven_program_progress'') | int }}%{% endif %}'
+      icon: mdi:stove
+      icon_color: '{{ ''green'' if states(''sensor.oven_operation_state'') in [''run'',''inactive_run'',''active'',''delayed_start'']
+        else ''disabled'' }}'
+      fill_container: true
+      tap_action:
+        action: more-info
+      entity: sensor.oven_operation_state
+    - type: custom:mushroom-template-card
+      primary: Hob
+      secondary: '{{ states(''sensor.hob_operation_state'') | replace(''_'','' '') | title }}{% if is_number(states(''sensor.hob_program_progress''))
+        %} · {{ states(''sensor.hob_program_progress'') | int }}%{% endif %}'
+      icon: mdi:pot-steam
+      icon_color: '{{ ''green'' if states(''sensor.hob_operation_state'') in [''run'',''inactive_run'',''active'',''delayed_start'']
+        else ''disabled'' }}'
+      fill_container: true
+      tap_action:
+        action: more-info
+      entity: sensor.hob_operation_state
+- title: Rooms
+  path: rooms
+  icon: mdi:floor-plan
+  type: sections
+  max_columns: 4
+  sections:
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Living Room
+      heading_style: title
+      icon: mdi:sofa
+    - type: tile
+      entity: light.living
+      name: All living
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.filamentlamp
+      name: Filament lamp
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.living_signe
+      name: Signe
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.living_siglis_zigfred_uno_l3
+      name: Melt
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.living_siglis_zigfred_plus_l1
+      name: Plus L1
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.wireless_module_mtr_3
+      name: Gangway
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: cover.living_siglis_zigfred_plus_l7
+      name: Blinds
+    - type: tile
+      entity: switch.athom_livingsmartplug_smart_plug_v2
+      name: Living plug
+  - type: grid
+    column_span: 1
+    cards:
+    - type: custom:mushroom-chips-card
+      alignment: start
+      chips:
+      - type: light
+        entity: light.living_siglis_zigfred_uno_l1
+        tap_action:
+          action: toggle
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Kitchen
+      heading_style: title
+      icon: mdi:silverware-fork-knife
+    - type: tile
+      entity: light.kitchen
+      name: All kitchen
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.wireless_module_mtr_2
+      name: Spots
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.rfdel_71b_sl_mt_8
+      name: Pendant
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.wireless_module_mtr_4
+      name: Cabinets
+      features:
+      - type: light-brightness
+      features_position: bottom
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Bedroom
+      heading_style: title
+      icon: mdi:bed-king
+    - type: tile
+      entity: light.bedroom_ceiling
+      name: Ceiling
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.rfdel_71b_sl_mt_4
+      name: Nightstands
+      features:
+      - type: light-brightness
+      features_position: bottom
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Kids
+      heading_style: title
+      icon: mdi:teddy-bear
+    - type: tile
+      entity: light.kids_ceiling
+      name: Ceiling
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.kids_iris
+      name: Iris
+      features:
+      - type: light-brightness
+      features_position: bottom
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Office
+      heading_style: title
+      icon: mdi:desk
+    - type: tile
+      entity: light.office_eglo_patrociano_z
+      name: Eglo
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.office_ceiling_bulb
+      name: Ceiling bulb
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: switch.shelly1pmminig4_a085e3b33f64
+      name: Office relay
+    - type: tile
+      entity: switch.athom_officesmartplug_smart_plug_v2
+      name: Office plug
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Bathroom
+      heading_style: title
+      icon: mdi:bathtub
+    - type: tile
+      entity: light.bathroom
+      name: All bathroom
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.wireless_module_mtr_5
+      name: Spots
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.bathroom_led
+      name: LED
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.mirror_2
+      name: Mirror
+    - type: tile
+      entity: fan.bathroom_fan
+      name: Fan
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Shower
+      heading_style: title
+      icon: mdi:shower-head
+    - type: tile
+      entity: light.shower
+      name: All shower
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.wireless_module_mtr
+      name: Spots
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.shower_led
+      name: LED
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.shower_mirror
+      name: Mirror
+    - type: tile
+      entity: fan.shower_fan
+      name: Fan
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Corridor & passage
+      heading_style: title
+      icon: mdi:walk
+    - type: tile
+      entity: light.inner_corridor
+      name: Inner corridor
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.wireless_module_mtr_6
+      name: Corridor spots
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.corridor_button
+      name: Corridor button
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.passage_near_garden
+      name: Near garden
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.passage_near_kids
+      name: Near kids
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.passage_zigfred_uno_l1
+      name: Passage L1
+      features:
+      - type: light-brightness
+      features_position: bottom
+    - type: tile
+      entity: light.passage_zigfred_uno_l3
+      name: Passage L3
+      features:
+      - type: light-brightness
+      features_position: bottom
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Entrance & outside
+      heading_style: title
+      icon: mdi:door
+    - type: tile
+      entity: light.entrance_light
+      name: Entrance
+    - type: tile
+      entity: binary_sensor.entrance_parasoll_contact
+      name: Front door
+    - type: tile
+      entity: switch.shelly1pmminig4_a085e3b781a0
+      name: Reduit
+    - type: tile
+      entity: switch.shelly1pmminig4_a085e3b18950
+      name: Garden
+- title: Energy
+  path: energy
+  icon: mdi:flash
+  type: sections
+  max_columns: 4
+  sections:
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Grid
+      heading_style: title
+      icon: mdi:transmission-tower
+    - type: custom:mushroom-template-card
+      primary: '{{ states(''sensor.shellypro3em_e08cfe95bc6c_power'') | float(0) | round(0) | int }} W'
+      secondary: Total now · {{ states('sensor.shellypro3em_e08cfe95bc6c_energy') | float(0) | round(1) }} kWh imported
+      icon: mdi:flash
+      icon_color: yellow
+      fill_container: true
+      entity: sensor.shellypro3em_e08cfe95bc6c_power
+    - type: custom:mini-graph-card
+      name: Grid power
+      hours_to_show: 24
+      points_per_hour: 4
+      line_width: 2
+      smoothing: true
+      animate: true
+      height: 140
+      show:
+        fill: fade
+        legend: true
+        points: false
+      entities:
+      - entity: sensor.shellypro3em_e08cfe95bc6c_power
+        name: Total
+      unit: W
+    - type: custom:mini-graph-card
+      name: Per phase
+      hours_to_show: 24
+      points_per_hour: 4
+      line_width: 2
+      smoothing: true
+      animate: true
+      height: 110
+      show:
+        fill: fade
+        legend: true
+        points: false
+      entities:
+      - entity: sensor.shellypro3em_e08cfe95bc6c_phase_a_power
+        name: L1
+      - entity: sensor.shellypro3em_e08cfe95bc6c_phase_b_power
+        name: L2
+      - entity: sensor.shellypro3em_e08cfe95bc6c_phase_c_power
+        name: L3
+      unit: W
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Plugs & relays
+      heading_style: title
+      icon: mdi:power-plug
+    - type: custom:mini-graph-card
+      name: Plugs
+      hours_to_show: 24
+      points_per_hour: 4
+      line_width: 2
+      smoothing: true
+      animate: true
+      height: 110
+      show:
+        fill: fade
+        legend: true
+        points: false
+      entities:
+      - entity: sensor.athom_livingsmartplug_power
+        name: Living
+      - entity: sensor.athom_officesmartplug_power
+        name: Office
+      - entity: sensor.athom_homelabsmartplug_power
+        name: Homelab
+      unit: W
+    - type: entities
+      title: Today
+      entities:
+      - entity: sensor.athom_livingsmartplug_total_daily_energy
+        name: Living plug
+      - entity: sensor.athom_officesmartplug_total_daily_energy
+        name: Office plug
+      - entity: sensor.athom_homelabsmartplug_total_daily_energy
+        name: Homelab plug
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Shelly relays
+      heading_style: title
+      icon: mdi:light-switch
+    - type: custom:mini-graph-card
+      name: Relay power
+      hours_to_show: 24
+      points_per_hour: 4
+      line_width: 2
+      smoothing: true
+      animate: true
+      height: 110
+      show:
+        fill: fade
+        legend: true
+        points: false
+      entities:
+      - entity: sensor.shelly1pmminig4_a085e3b9adc4_power
+        name: Entrance
+      - entity: sensor.shelly1pmminig4_a085e3b33f64_power
+        name: Office
+      - entity: sensor.shelly1pmminig4_a085e3b781a0_power
+        name: Reduit
+      - entity: sensor.shelly1pmminig4_a085e3b18950_power
+        name: Garden
+      unit: W
+    visibility: &id001
+    - condition: screen
+      media_query: '(min-width: 1024px)'
+- title: System
+  path: system
+  icon: mdi:server-network
+  type: sections
+  max_columns: 4
+  sections:
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Attention
+      heading_style: title
+      icon: mdi:alert-circle-outline
+    - type: custom:auto-entities
+      card:
+        type: entities
+        title: Low batteries
+        state_color: true
+      filter:
+        include:
+        - domain: sensor
+          attributes:
+            device_class: battery
+          state: < 30
+      show_empty: false
+      sort:
+        method: state
+        numeric: true
+    - type: custom:auto-entities
+      card:
+        type: entities
+        title: Updates available
+        state_color: true
+      filter:
+        include:
+        - domain: update
+          state: 'on'
+      show_empty: false
+    - type: custom:auto-entities
+      card:
+        type: entities
+        title: Unavailable
+        state_color: true
+      filter:
+        include:
+        - state: unavailable
+        exclude:
+        - domain: button
+        - domain: update
+        - domain: event
+        - domain: automation
+      show_empty: false
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Smart home stack
+      heading_style: title
+      icon: mdi:zigbee
+    - type: entities
+      title: Zigbee
+      entities:
+      - entity: switch.zigbee2mqtt_bridge_permit_join
+        name: Permit join
+    - type: custom:mushroom-template-card
+      primary: Zigbee2MQTT
+      secondary: zigbee.umhomelab.com
+      icon: mdi:zigbee
+      icon_color: blue
+      fill_container: true
+      tap_action:
+        action: url
+        url_path: https://zigbee.umhomelab.com
+  - type: grid
+    column_span: 1
+    cards:
+    - type: heading
+      heading: Presence
+      heading_style: title
+      icon: mdi:account-group
+    - type: entities
+      title: People
+      entities:
+      - person.jacopo
+      - person.tatjana
+    visibility: *id001

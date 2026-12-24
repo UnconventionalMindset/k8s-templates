@@ -42,3 +42,4 @@ resources:
 allowedHosts:
   - k8s.umhomelab.com
   - www.k8s.umhomelab.com
+  - radar-mcp.umhomelab.com

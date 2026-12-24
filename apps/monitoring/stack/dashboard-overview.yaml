@@ -1,0 +1,167 @@
+# GENERATED: Homelab / Overview Grafana dashboard (loaded by the Grafana dashboard sidecar).
+# Source: apps/monitoring/stack/tools/gen_overview.py (edit there and regenerate).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-homelab-overview
+  namespace: monitoring
+  labels:
+    grafana_dashboard: '1'
+data:
+  homelab-overview.json: "{\n \"uid\": \"homelab-overview\",\n \"title\": \"Homelab / Overview\",\n \"tags\": [\n  \"homelab\"\n ],\n \"timezone\": \"browser\",\n \"refresh\": \"1m\",\n \"schemaVersion\"\
+    : 39,\n \"editable\": true,\n \"time\": {\n  \"from\": \"now-6h\",\n  \"to\": \"now\"\n },\n \"links\": [\n  {\n   \"title\": \"Status page\",\n   \"url\": \"https://status.umhomelab.com\",\n   \"type\"\
+    : \"link\",\n   \"targetBlank\": true\n  },\n  {\n   \"title\": \"Proxmox\",\n   \"url\": \"/d/Dp7Cd57Zza\",\n   \"type\": \"link\"\n  },\n  {\n   \"title\": \"Nodes\",\n   \"url\": \"/d/rYdddlPWk\"\
+    ,\n   \"type\": \"link\"\n  },\n  {\n   \"title\": \"Explore logs\",\n   \"url\": \"/explore\",\n   \"type\": \"link\"\n  }\n ],\n \"panels\": [\n  {\n   \"type\": \"stat\",\n   \"title\": \"Down right\
+    \ now\",\n   \"id\": 1,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"Gatus checks failing at this moment (all 41 services). Tap\
+    \ a tile for the status page.\",\n   \"gridPos\": {\n    \"h\": 4,\n    \"w\": 24,\n    \"x\": 0,\n    \"y\": 0\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n   \
+    \   \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"gatus_results_endpoint_success == 0\",\n     \"legendFormat\": \"{{name}}\",\n     \"instant\": true\n  \
+    \  }\n   ],\n   \"links\": [\n    {\n     \"title\": \"Status page\",\n     \"url\": \"https://status.umhomelab.com\",\n     \"targetBlank\": true\n    }\n   ],\n   \"options\": {\n    \"colorMode\"\
+    : \"background\",\n    \"graphMode\": \"none\",\n    \"justifyMode\": \"center\",\n    \"textMode\": \"name\",\n    \"wideLayout\": true,\n    \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\
+    \n     ],\n     \"fields\": \"\",\n     \"values\": false\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"noValue\": \"All services up\",\n     \"color\": {\n      \"mode\": \"thresholds\"\
+    \n     },\n     \"thresholds\": {\n      \"mode\": \"absolute\",\n      \"steps\": [\n       {\n        \"color\": \"green\",\n        \"value\": null\n       }\n      ]\n     },\n     \"mappings\"\
+    : [\n      {\n       \"type\": \"value\",\n       \"options\": {\n        \"0\": {\n         \"text\": \"DOWN\",\n         \"color\": \"red\"\n        }\n       }\n      }\n     ]\n    },\n    \"overrides\"\
+    : []\n   }\n  },\n  {\n   \"type\": \"row\",\n   \"title\": \"Service history (tap to expand)\",\n   \"id\": 3,\n   \"collapsed\": true,\n   \"gridPos\": {\n    \"h\": 1,\n    \"w\": 24,\n    \"x\"\
+    : 0,\n    \"y\": 4\n   },\n   \"panels\": [\n    {\n     \"type\": \"state-timeline\",\n     \"title\": \"Service history (Gatus)\",\n     \"id\": 2,\n     \"datasource\": {\n      \"type\": \"prometheus\"\
+    ,\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"gridPos\": {\n      \"h\": 24,\n      \"w\": 24,\n      \"x\": 0,\n      \"y\": 5\n     },\n     \"targets\": [\n      {\n       \"refId\": \"\
+    A\",\n       \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"VictoriaMetrics\"\n       },\n       \"expr\": \"max by (group, name) (gatus_results_endpoint_success)\",\n    \
+    \   \"legendFormat\": \"{{group}} / {{name}}\"\n      }\n     ],\n     \"options\": {\n      \"showValue\": \"never\",\n      \"mergeValues\": true,\n      \"rowHeight\": 0.8,\n      \"legend\": {\n\
+    \       \"showLegend\": false\n      }\n     },\n     \"fieldConfig\": {\n      \"defaults\": {\n       \"color\": {\n        \"mode\": \"thresholds\"\n       },\n       \"thresholds\": {\n        \"\
+    mode\": \"absolute\",\n        \"steps\": [\n         {\n          \"color\": \"red\",\n          \"value\": null\n         },\n         {\n          \"color\": \"green\",\n          \"value\": 1\n\
+    \         }\n        ]\n       },\n       \"mappings\": [\n        {\n         \"type\": \"value\",\n         \"options\": {\n          \"0\": {\n           \"text\": \"DOWN\",\n           \"color\"\
+    : \"red\"\n          },\n          \"1\": {\n           \"text\": \"UP\",\n           \"color\": \"green\"\n          }\n         }\n        }\n       ]\n      },\n      \"overrides\": []\n     }\n\
+    \    }\n   ]\n  },\n  {\n   \"type\": \"row\",\n   \"title\": \"Status\",\n   \"id\": 4,\n   \"collapsed\": false,\n   \"gridPos\": {\n    \"h\": 1,\n    \"w\": 24,\n    \"x\": 0,\n    \"y\": 5\n  \
+    \ },\n   \"panels\": []\n  },\n  {\n   \"type\": \"stat\",\n   \"title\": \"Uptime checks OK\",\n   \"id\": 5,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n\
+    \   },\n   \"description\": \"Share of Gatus checks currently passing\",\n   \"gridPos\": {\n    \"h\": 4,\n    \"w\": 4,\n    \"x\": 0,\n    \"y\": 6\n   },\n   \"targets\": [\n    {\n     \"refId\"\
+    : \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"sum(gatus_results_endpoint_success) / count(gatus_results_endpoint_success)\
+    \ * 100\",\n     \"instant\": true\n    }\n   ],\n   \"options\": {\n    \"colorMode\": \"background\",\n    \"graphMode\": \"none\",\n    \"justifyMode\": \"center\",\n    \"reduceOptions\": {\n  \
+    \   \"calcs\": [\n      \"lastNotNull\"\n     ],\n     \"fields\": \"\",\n     \"values\": false\n    },\n    \"textMode\": \"value\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\"\
+    : \"percent\",\n     \"color\": {\n      \"mode\": \"thresholds\"\n     },\n     \"thresholds\": {\n      \"mode\": \"absolute\",\n      \"steps\": [\n       {\n        \"color\": \"red\",\n       \
+    \ \"value\": null\n       },\n       {\n        \"color\": \"orange\",\n        \"value\": 90\n       },\n       {\n        \"color\": \"green\",\n        \"value\": 99.9\n       }\n      ]\n     },\n\
+    \     \"decimals\": 0\n    },\n    \"overrides\": []\n   },\n   \"links\": [\n    {\n     \"title\": \"Status page\",\n     \"url\": \"https://status.umhomelab.com\",\n     \"targetBlank\": true\n \
+    \   }\n   ]\n  },\n  {\n   \"type\": \"stat\",\n   \"title\": \"Alerts firing\",\n   \"id\": 6,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\"\
+    : \"Warning + critical alerts currently firing (info alerts excluded)\",\n   \"gridPos\": {\n    \"h\": 4,\n    \"w\": 4,\n    \"x\": 4,\n    \"y\": 6\n   },\n   \"targets\": [\n    {\n     \"refId\"\
+    : \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"count(ALERTS{alertstate=\\\"firing\\\", severity=~\\\"warning|critical\\\
+    \"}) or vector(0)\",\n     \"instant\": true\n    }\n   ],\n   \"options\": {\n    \"colorMode\": \"background\",\n    \"graphMode\": \"none\",\n    \"justifyMode\": \"center\",\n    \"reduceOptions\"\
+    : {\n     \"calcs\": [\n      \"lastNotNull\"\n     ],\n     \"fields\": \"\",\n     \"values\": false\n    },\n    \"textMode\": \"value\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"\
+    unit\": \"none\",\n     \"color\": {\n      \"mode\": \"thresholds\"\n     },\n     \"thresholds\": {\n      \"mode\": \"absolute\",\n      \"steps\": [\n       {\n        \"color\": \"green\",\n  \
+    \      \"value\": null\n       },\n       {\n        \"color\": \"orange\",\n        \"value\": 1\n       },\n       {\n        \"color\": \"red\",\n        \"value\": 3\n       }\n      ]\n     }\n\
+    \    },\n    \"overrides\": []\n   },\n   \"links\": [\n    {\n     \"title\": \"Alerting\",\n     \"url\": \"/alerting/list\",\n     \"targetBlank\": true\n    }\n   ]\n  },\n  {\n   \"type\": \"stat\"\
+    ,\n   \"title\": \"k8s nodes Ready\",\n   \"id\": 7,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"\",\n   \"gridPos\": {\n   \
+    \ \"h\": 4,\n    \"w\": 4,\n    \"x\": 8,\n    \"y\": 6\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\
+    \n     },\n     \"expr\": \"sum(kube_node_status_condition{condition=\\\"Ready\\\",status=\\\"true\\\"})\",\n     \"instant\": true\n    }\n   ],\n   \"options\": {\n    \"colorMode\": \"background\"\
+    ,\n    \"graphMode\": \"none\",\n    \"justifyMode\": \"center\",\n    \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\n     ],\n     \"fields\": \"\",\n     \"values\": false\n    },\n\
+    \    \"textMode\": \"value\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"none\",\n     \"color\": {\n      \"mode\": \"thresholds\"\n     },\n     \"thresholds\": {\n      \"\
+    mode\": \"absolute\",\n      \"steps\": [\n       {\n        \"color\": \"red\",\n        \"value\": null\n       },\n       {\n        \"color\": \"orange\",\n        \"value\": 2\n       },\n    \
+    \   {\n        \"color\": \"green\",\n        \"value\": 3\n       }\n      ]\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"stat\",\n   \"title\": \"Pods not healthy\",\n \
+    \  \"id\": 8,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"\",\n   \"gridPos\": {\n    \"h\": 4,\n    \"w\": 4,\n    \"x\": 12,\n\
+    \    \"y\": 6\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"sum(kube_pod_status_phase{phase=~\\\
+    \"Pending|Failed|Unknown\\\"}) or vector(0)\",\n     \"instant\": true\n    }\n   ],\n   \"options\": {\n    \"colorMode\": \"background\",\n    \"graphMode\": \"none\",\n    \"justifyMode\": \"center\"\
+    ,\n    \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\n     ],\n     \"fields\": \"\",\n     \"values\": false\n    },\n    \"textMode\": \"value\"\n   },\n   \"fieldConfig\": {\n  \
+    \  \"defaults\": {\n     \"unit\": \"none\",\n     \"color\": {\n      \"mode\": \"thresholds\"\n     },\n     \"thresholds\": {\n      \"mode\": \"absolute\",\n      \"steps\": [\n       {\n      \
+    \  \"color\": \"green\",\n        \"value\": null\n       },\n       {\n        \"color\": \"red\",\n        \"value\": 1\n       }\n      ]\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n\
+    \   \"type\": \"stat\",\n   \"title\": \"Proxmox nodes up\",\n   \"id\": 9,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"\",\n\
+    \   \"gridPos\": {\n    \"h\": 4,\n    \"w\": 4,\n    \"x\": 16,\n    \"y\": 6\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n   \
+    \   \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"sum(pve_up{id=~\\\"node/.+\\\"})\",\n     \"instant\": true\n    }\n   ],\n   \"options\": {\n    \"colorMode\": \"background\",\n    \"graphMode\"\
+    : \"none\",\n    \"justifyMode\": \"center\",\n    \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\n     ],\n     \"fields\": \"\",\n     \"values\": false\n    },\n    \"textMode\":\
+    \ \"value\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"none\",\n     \"color\": {\n      \"mode\": \"thresholds\"\n     },\n     \"thresholds\": {\n      \"mode\": \"absolute\"\
+    ,\n      \"steps\": [\n       {\n        \"color\": \"red\",\n        \"value\": null\n       },\n       {\n        \"color\": \"orange\",\n        \"value\": 2\n       },\n       {\n        \"color\"\
+    : \"green\",\n        \"value\": 3\n       }\n      ]\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"stat\",\n   \"title\": \"Guests running\",\n   \"id\": 10,\n   \"datasource\"\
+    : {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"\",\n   \"gridPos\": {\n    \"h\": 4,\n    \"w\": 4,\n    \"x\": 20,\n    \"y\": 6\n   },\n   \"targets\"\
+    : [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"sum(pve_up{id=~\\\"(qemu|lxc)/.+\\\"})\",\n\
+    \     \"instant\": true\n    }\n   ],\n   \"options\": {\n    \"colorMode\": \"background\",\n    \"graphMode\": \"none\",\n    \"justifyMode\": \"center\",\n    \"reduceOptions\": {\n     \"calcs\"\
+    : [\n      \"lastNotNull\"\n     ],\n     \"fields\": \"\",\n     \"values\": false\n    },\n    \"textMode\": \"value\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"none\",\n\
+    \     \"color\": {\n      \"mode\": \"thresholds\"\n     },\n     \"thresholds\": {\n      \"mode\": \"absolute\",\n      \"steps\": [\n       {\n        \"color\": \"green\",\n        \"value\": null\n\
+    \       }\n      ]\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"row\",\n   \"title\": \"Hosts (k8s nodes + Proxmox)\",\n   \"id\": 11,\n   \"collapsed\": false,\n   \"gridPos\"\
+    : {\n    \"h\": 1,\n    \"w\": 24,\n    \"x\": 0,\n    \"y\": 10\n   },\n   \"panels\": []\n  },\n  {\n   \"type\": \"timeseries\",\n   \"title\": \"CPU busy\",\n   \"id\": 12,\n   \"datasource\": {\n\
+    \    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"\",\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 8,\n    \"x\": 0,\n    \"y\": 11\n   },\n   \"targets\"\
+    : [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode=\\\
+    \"idle\\\"}[5m]))) * on(instance) group_left(nodename) node_uname_info\",\n     \"legendFormat\": \"{{nodename}}\"\n    }\n   ],\n   \"options\": {\n    \"legend\": {\n     \"displayMode\": \"table\"\
+    ,\n     \"placement\": \"right\",\n     \"calcs\": [\n      \"lastNotNull\",\n      \"max\"\n     ]\n    },\n    \"tooltip\": {\n     \"mode\": \"multi\",\n     \"sort\": \"desc\"\n    }\n   },\n  \
+    \ \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"percent\",\n     \"custom\": {\n      \"lineWidth\": 1,\n      \"fillOpacity\": 12,\n      \"gradientMode\": \"opacity\",\n      \"showPoints\"\
+    : \"never\",\n      \"stacking\": {\n       \"mode\": \"none\"\n      }\n     },\n     \"max\": 100\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"timeseries\",\n   \"title\": \"Memory\
+    \ used\",\n   \"id\": 13,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"\",\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 8,\n\
+    \    \"x\": 8,\n    \"y\": 11\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"\
+    expr\": \"100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * on(instance) group_left(nodename) node_uname_info\",\n     \"legendFormat\": \"{{nodename}}\"\n    }\n   ],\n   \"\
+    options\": {\n    \"legend\": {\n     \"displayMode\": \"table\",\n     \"placement\": \"right\",\n     \"calcs\": [\n      \"lastNotNull\",\n      \"max\"\n     ]\n    },\n    \"tooltip\": {\n    \
+    \ \"mode\": \"multi\",\n     \"sort\": \"desc\"\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"percent\",\n     \"custom\": {\n      \"lineWidth\": 1,\n      \"fillOpacity\"\
+    : 12,\n      \"gradientMode\": \"opacity\",\n      \"showPoints\": \"never\",\n      \"stacking\": {\n       \"mode\": \"none\"\n      }\n     },\n     \"max\": 100\n    },\n    \"overrides\": []\n\
+    \   }\n  },\n  {\n   \"type\": \"bargauge\",\n   \"title\": \"Root filesystem used\",\n   \"id\": 14,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n\
+    \   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 8,\n    \"x\": 16,\n    \"y\": 11\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n  \
+    \    \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"100 * (1 - node_filesystem_avail_bytes{mountpoint=~\\\"/|/usr/local\\\",fstype!~\\\"tmpfs|overlay\\\"} / node_filesystem_size_bytes{mountpoint=~\\\
+    \"/|/usr/local\\\",fstype!~\\\"tmpfs|overlay\\\"}) * on(instance) group_left(nodename) node_uname_info\",\n     \"legendFormat\": \"{{nodename}} {{mountpoint}}\",\n     \"instant\": true\n    }\n  \
+    \ ],\n   \"options\": {\n    \"displayMode\": \"gradient\",\n    \"orientation\": \"horizontal\",\n    \"showUnfilled\": true,\n    \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\n \
+    \    ],\n     \"fields\": \"\",\n     \"values\": false\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"percent\",\n     \"min\": 0,\n     \"max\": 100,\n     \"color\":\
+    \ {\n      \"mode\": \"thresholds\"\n     },\n     \"thresholds\": {\n      \"mode\": \"absolute\",\n      \"steps\": [\n       {\n        \"color\": \"green\",\n        \"value\": null\n       },\n\
+    \       {\n        \"color\": \"orange\",\n        \"value\": 80\n       },\n       {\n        \"color\": \"red\",\n        \"value\": 90\n       }\n      ]\n     }\n    },\n    \"overrides\": []\n\
+    \   }\n  },\n  {\n   \"type\": \"row\",\n   \"title\": \"Storage (TrueNAS, NFS, Proxmox)\",\n   \"id\": 15,\n   \"collapsed\": false,\n   \"gridPos\": {\n    \"h\": 1,\n    \"w\": 24,\n    \"x\": 0,\n\
+    \    \"y\": 19\n   },\n   \"panels\": []\n  },\n  {\n   \"type\": \"stat\",\n   \"title\": \"TrueNAS pools used\",\n   \"id\": 16,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\":\
+    \ \"VictoriaMetrics\"\n   },\n   \"description\": \"All pools combined (per-pool capacity alerts come from TrueNAS itself)\",\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 4,\n    \"x\": 0,\n    \"\
+    y\": 20\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"last_over_time({__name__=\\\
+    \"truenas.nas.truenas_pool.usage.used\\\"}[1h]) / last_over_time({__name__=\\\"truenas.nas.truenas_pool.usage.total\\\"}[1h]) * 100\",\n     \"instant\": true\n    }\n   ],\n   \"options\": {\n    \"\
+    colorMode\": \"background\",\n    \"graphMode\": \"none\",\n    \"justifyMode\": \"center\",\n    \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\n     ],\n     \"fields\": \"\",\n  \
+    \   \"values\": false\n    },\n    \"textMode\": \"value\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"percent\",\n     \"color\": {\n      \"mode\": \"thresholds\"\n     },\n\
+    \     \"thresholds\": {\n      \"mode\": \"absolute\",\n      \"steps\": [\n       {\n        \"color\": \"green\",\n        \"value\": null\n       },\n       {\n        \"color\": \"orange\",\n  \
+    \      \"value\": 80\n       },\n       {\n        \"color\": \"red\",\n        \"value\": 90\n       }\n      ]\n     },\n     \"decimals\": 1\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"\
+    type\": \"timeseries\",\n   \"title\": \"TrueNAS disk temperature\",\n   \"id\": 17,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\"\
+    : \"Readings >= 100 C are bogus sensor values from two SSDs and are hidden\",\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 10,\n    \"x\": 4,\n    \"y\": 20\n   },\n   \"targets\": [\n    {\n     \"\
+    refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"last_over_time({__name__=~\\\"truenas[.]nas[.]truenas_disk_temp[.].+\\\
+    \"}[30m]) < 100\",\n     \"legendFormat\": \"{{__name__}}\"\n    }\n   ],\n   \"options\": {\n    \"legend\": {\n     \"displayMode\": \"table\",\n     \"placement\": \"right\",\n     \"calcs\": [\n\
+    \      \"lastNotNull\",\n      \"max\"\n     ]\n    },\n    \"tooltip\": {\n     \"mode\": \"multi\",\n     \"sort\": \"desc\"\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\"\
+    : \"celsius\",\n     \"custom\": {\n      \"lineWidth\": 1,\n      \"fillOpacity\": 12,\n      \"gradientMode\": \"opacity\",\n      \"showPoints\": \"never\",\n      \"stacking\": {\n       \"mode\"\
+    : \"none\"\n      }\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"timeseries\",\n   \"title\": \"NFS: server ops (TrueNAS) & client retransmits (nodes)\",\n   \"id\": 18,\n\
+    \   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"\",\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 10,\n    \"x\": 14,\n    \"y\"\
+    : 20\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"sum({__name__=~\\\
+    \"truenas[.]nas[.]nfsd[.]proc4ops[.].+\\\"})\",\n     \"legendFormat\": \"server NFSv4 ops/s\"\n    },\n    {\n     \"refId\": \"B\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n     \
+    \ \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"sum by (instance) (rate(node_nfs_rpc_retransmissions_total[5m])) * on(instance) group_left(nodename) node_uname_info\",\n     \"legendFormat\"\
+    : \"retransmits/s {{nodename}}\"\n    }\n   ],\n   \"options\": {\n    \"legend\": {\n     \"displayMode\": \"table\",\n     \"placement\": \"right\",\n     \"calcs\": [\n      \"lastNotNull\",\n  \
+    \    \"max\"\n     ]\n    },\n    \"tooltip\": {\n     \"mode\": \"multi\",\n     \"sort\": \"desc\"\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"none\",\n     \"custom\"\
+    : {\n      \"lineWidth\": 1,\n      \"fillOpacity\": 12,\n      \"gradientMode\": \"opacity\",\n      \"showPoints\": \"never\",\n      \"stacking\": {\n       \"mode\": \"none\"\n      }\n     }\n\
+    \    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"bargauge\",\n   \"title\": \"Proxmox storage used\",\n   \"id\": 19,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\"\
+    : \"VictoriaMetrics\"\n   },\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 12,\n    \"x\": 0,\n    \"y\": 28\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"\
+    type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"100 * pve_disk_usage_bytes{id=~\\\"storage/.+\\\"} / (pve_disk_size_bytes{id=~\\\"storage/.+\\\"} > 0)\",\n   \
+    \  \"legendFormat\": \"{{id}}\",\n     \"instant\": true\n    }\n   ],\n   \"options\": {\n    \"displayMode\": \"gradient\",\n    \"orientation\": \"horizontal\",\n    \"showUnfilled\": true,\n   \
+    \ \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\n     ],\n     \"fields\": \"\",\n     \"values\": false\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"\
+    percent\",\n     \"min\": 0,\n     \"max\": 100,\n     \"color\": {\n      \"mode\": \"thresholds\"\n     },\n     \"thresholds\": {\n      \"mode\": \"absolute\",\n      \"steps\": [\n       {\n  \
+    \      \"color\": \"green\",\n        \"value\": null\n       },\n       {\n        \"color\": \"orange\",\n        \"value\": 80\n       },\n       {\n        \"color\": \"red\",\n        \"value\"\
+    : 90\n       }\n      ]\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"timeseries\",\n   \"title\": \"Observability data volumes free\",\n   \"id\": 20,\n   \"datasource\":\
+    \ {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"TrueNAS dataset wdredssd2tb/k8s (quota 300G)\",\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 12,\n\
+    \    \"x\": 12,\n    \"y\": 28\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"\
+    expr\": \"kubelet_volume_stats_available_bytes{persistentvolumeclaim=~\\\"vmsingle-vm|vlsingle-vm\\\"}\",\n     \"legendFormat\": \"{{persistentvolumeclaim}}\"\n    }\n   ],\n   \"options\": {\n   \
+    \ \"legend\": {\n     \"displayMode\": \"table\",\n     \"placement\": \"right\",\n     \"calcs\": [\n      \"lastNotNull\",\n      \"max\"\n     ]\n    },\n    \"tooltip\": {\n     \"mode\": \"multi\"\
+    ,\n     \"sort\": \"desc\"\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"bytes\",\n     \"custom\": {\n      \"lineWidth\": 1,\n      \"fillOpacity\": 12,\n      \"gradientMode\"\
+    : \"opacity\",\n      \"showPoints\": \"never\",\n      \"stacking\": {\n       \"mode\": \"none\"\n      }\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"row\",\n   \"title\"\
+    : \"Ingress (Traefik)\",\n   \"id\": 21,\n   \"collapsed\": false,\n   \"gridPos\": {\n    \"h\": 1,\n    \"w\": 24,\n    \"x\": 0,\n    \"y\": 36\n   },\n   \"panels\": []\n  },\n  {\n   \"type\":\
+    \ \"timeseries\",\n   \"title\": \"Requests/s by status class\",\n   \"id\": 22,\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"\
+    \",\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 12,\n    \"x\": 0,\n    \"y\": 37\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n\
+    \      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"sum by (code_class) (label_replace(rate(traefik_service_requests_total[5m]), \\\"code_class\\\", \\\"${1}xx\\\", \\\"code\\\", \\\"([0-9])..\\\
+    \"))\",\n     \"legendFormat\": \"{{code_class}}\"\n    }\n   ],\n   \"options\": {\n    \"legend\": {\n     \"displayMode\": \"table\",\n     \"placement\": \"right\",\n     \"calcs\": [\n      \"\
+    lastNotNull\",\n      \"max\"\n     ]\n    },\n    \"tooltip\": {\n     \"mode\": \"multi\",\n     \"sort\": \"desc\"\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"reqps\"\
+    ,\n     \"custom\": {\n      \"lineWidth\": 1,\n      \"fillOpacity\": 12,\n      \"gradientMode\": \"opacity\",\n      \"showPoints\": \"never\",\n      \"stacking\": {\n       \"mode\": \"normal\"\
+    \n      }\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"timeseries\",\n   \"title\": \"Top services by 5xx/s\",\n   \"id\": 23,\n   \"datasource\": {\n    \"type\": \"prometheus\"\
+    ,\n    \"uid\": \"VictoriaMetrics\"\n   },\n   \"description\": \"\",\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 12,\n    \"x\": 12,\n    \"y\": 37\n   },\n   \"targets\": [\n    {\n     \"refId\"\
+    : \"A\",\n     \"datasource\": {\n      \"type\": \"prometheus\",\n      \"uid\": \"VictoriaMetrics\"\n     },\n     \"expr\": \"topk(8, sum by (service) (rate(traefik_service_requests_total{code=~\\\
+    \"5..\\\"}[5m])) > 0)\",\n     \"legendFormat\": \"{{service}}\"\n    }\n   ],\n   \"options\": {\n    \"legend\": {\n     \"displayMode\": \"table\",\n     \"placement\": \"right\",\n     \"calcs\"\
+    : [\n      \"lastNotNull\",\n      \"max\"\n     ]\n    },\n    \"tooltip\": {\n     \"mode\": \"multi\",\n     \"sort\": \"desc\"\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"\
+    unit\": \"reqps\",\n     \"custom\": {\n      \"lineWidth\": 1,\n      \"fillOpacity\": 12,\n      \"gradientMode\": \"opacity\",\n      \"showPoints\": \"never\",\n      \"stacking\": {\n       \"\
+    mode\": \"none\"\n      }\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n   \"type\": \"row\",\n   \"title\": \"Logs & events\",\n   \"id\": 24,\n   \"collapsed\": false,\n   \"gridPos\":\
+    \ {\n    \"h\": 1,\n    \"w\": 24,\n    \"x\": 0,\n    \"y\": 45\n   },\n   \"panels\": []\n  },\n  {\n   \"type\": \"timeseries\",\n   \"title\": \"Log lines per namespace / host\",\n   \"id\": 25,\n\
+    \   \"datasource\": {\n    \"type\": \"victoriametrics-logs-datasource\",\n    \"uid\": \"VictoriaLogs\"\n   },\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 12,\n    \"x\": 0,\n    \"y\": 46\n   },\n\
+    \   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"victoriametrics-logs-datasource\",\n      \"uid\": \"VictoriaLogs\"\n     },\n     \"expr\": \"* | stats\
+    \ by (kubernetes.pod_namespace, hostname) count() lines\",\n     \"queryType\": \"statsRange\"\n    }\n   ],\n   \"options\": {\n    \"legend\": {\n     \"displayMode\": \"table\",\n     \"placement\"\
+    : \"right\",\n     \"calcs\": [\n      \"sum\"\n     ]\n    },\n    \"tooltip\": {\n     \"mode\": \"multi\",\n     \"sort\": \"desc\"\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n   \
+    \  \"custom\": {\n      \"drawStyle\": \"bars\",\n      \"fillOpacity\": 60,\n      \"stacking\": {\n       \"mode\": \"normal\"\n      }\n     }\n    },\n    \"overrides\": []\n   }\n  },\n  {\n  \
+    \ \"type\": \"timeseries\",\n   \"title\": \"Errors per namespace / host\",\n   \"id\": 26,\n   \"datasource\": {\n    \"type\": \"victoriametrics-logs-datasource\",\n    \"uid\": \"VictoriaLogs\"\n\
+    \   },\n   \"gridPos\": {\n    \"h\": 8,\n    \"w\": 12,\n    \"x\": 12,\n    \"y\": 46\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"victoriametrics-logs-datasource\"\
+    ,\n      \"uid\": \"VictoriaLogs\"\n     },\n     \"expr\": \"(level:~\\\"(?i)^(error|err|fatal|crit|critical|alert|emerg)$\\\" or _msg:~\\\"(?i)\\\\b(error|fatal|panic)\\\\b\\\") -kubernetes.container_name:event-exporter\
+    \ | stats by (kubernetes.pod_namespace, hostname) count() errors\",\n     \"queryType\": \"statsRange\"\n    }\n   ],\n   \"options\": {\n    \"legend\": {\n     \"displayMode\": \"table\",\n     \"\
+    placement\": \"right\",\n     \"calcs\": [\n      \"sum\"\n     ]\n    },\n    \"tooltip\": {\n     \"mode\": \"multi\",\n     \"sort\": \"desc\"\n    }\n   },\n   \"fieldConfig\": {\n    \"defaults\"\
+    : {\n     \"custom\": {\n      \"drawStyle\": \"bars\",\n      \"fillOpacity\": 60,\n      \"stacking\": {\n       \"mode\": \"normal\"\n      }\n     }\n    },\n    \"overrides\": []\n   }\n  },\n\
+    \  {\n   \"type\": \"logs\",\n   \"title\": \"Kubernetes warning events\",\n   \"id\": 27,\n   \"datasource\": {\n    \"type\": \"victoriametrics-logs-datasource\",\n    \"uid\": \"VictoriaLogs\"\n\
+    \   },\n   \"gridPos\": {\n    \"h\": 10,\n    \"w\": 12,\n    \"x\": 0,\n    \"y\": 54\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"victoriametrics-logs-datasource\"\
+    ,\n      \"uid\": \"VictoriaLogs\"\n     },\n     \"expr\": \"kubernetes.container_name:event-exporter | unpack_json | type:Warning | fields _time, involvedObject.namespace, involvedObject.name, reason,\
+    \ message\"\n    }\n   ],\n   \"options\": {\n    \"showTime\": true,\n    \"wrapLogMessage\": true,\n    \"sortOrder\": \"Descending\",\n    \"enableLogDetails\": true,\n    \"dedupStrategy\": \"none\"\
+    \n   }\n  },\n  {\n   \"type\": \"logs\",\n   \"title\": \"Recent errors (all sources)\",\n   \"id\": 28,\n   \"datasource\": {\n    \"type\": \"victoriametrics-logs-datasource\",\n    \"uid\": \"VictoriaLogs\"\
+    \n   },\n   \"gridPos\": {\n    \"h\": 10,\n    \"w\": 12,\n    \"x\": 12,\n    \"y\": 54\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"datasource\": {\n      \"type\": \"victoriametrics-logs-datasource\"\
+    ,\n      \"uid\": \"VictoriaLogs\"\n     },\n     \"expr\": \"(level:~\\\"(?i)^(error|err|fatal|crit|critical|alert|emerg)$\\\" or _msg:~\\\"(?i)\\\\b(error|fatal|panic)\\\\b\\\") -kubernetes.container_name:event-exporter\"\
+    \n    }\n   ],\n   \"options\": {\n    \"showTime\": true,\n    \"wrapLogMessage\": true,\n    \"sortOrder\": \"Descending\",\n    \"enableLogDetails\": true,\n    \"dedupStrategy\": \"none\"\n   }\n\
+    \  }\n ]\n}"

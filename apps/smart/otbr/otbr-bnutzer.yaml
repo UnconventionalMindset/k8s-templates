@@ -1,0 +1,68 @@
+# OTBR on bnutzer/otbr-tcp (https://github.com/bnutzer/docker-otbr-tcp), a trial alongside the openthread/otbr deployment in otbr.yaml.
+# The radio is the SLZB-MR3 Thread RCP on tcp 192.168.31.88:6638. socat in the image makes it a serial tty, and the agent
+# runs with the same uart options as the Home Assistant OTBR add-on (460800, flow control). The agent has the RCP recovery
+# code that openthread/otbr:latest lacks.
+#
+# Trial rule: only one of the two deployments runs at a time. The old one (otbr) is scaled to 0 and kept until this one is
+# proven. Both use hostNetwork and the same state directory (PVC otbr-nfs, subPath thread/), so never run both.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otbr-bnutzer
+  namespace: otbr
+  labels: {app: otbr-bnutzer}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: otbr-bnutzer}
+  template:
+    metadata:
+      labels: {app: otbr-bnutzer}
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - {key: kubernetes.io/hostname, operator: In, values: [e2]}
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      tolerations:
+        - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+        - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+      containers:
+        - name: otbr
+          image: bnutzer/otbr-tcp@sha256:eea856e9ec1e1cd938fe56077308bfa485574db6d0d5ff8427c96b922c38fd83   # v2-20261109 (agent 0.3.0-f878579)
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: true
+          env:
+            - {name: TZ, value: Europe/Zurich}
+            - {name: RCP_USE_TCP, value: "1"}
+            - {name: RCP_HOST, value: "192.168.31.88"}
+            - {name: RCP_PORT, value: "6638"}
+            - {name: OTBR_BACKBONE_IF, value: ens18}   # the image defaults to eth0; this node's uplink is ens18
+            - {name: OTBR_THREAD_IF, value: wpan0}
+            - {name: OTBR_WEB_ENABLE, value: "0"}
+          volumeMounts:
+            - {name: otbr-nfs, mountPath: /var/lib/thread, subPath: "thread/"}
+          startupProbe:
+            exec: {command: [ot-ctl, state]}
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 18
+          readinessProbe:
+            exec: {command: [ot-ctl, state]}
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            exec: {command: [ot-ctl, state]}
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 3
+      volumes:
+        - name: otbr-nfs
+          persistentVolumeClaim: {claimName: otbr-nfs}

@@ -1,0 +1,30 @@
+# CloudNativePG cluster (3 instances) for the future Postgres HA setup.
+# Runs next to the legacy single-instance `postgres` (NFS) in namespace db until the cutover is agreed.
+# Each instance gets its own Longhorn volume (block storage), because two Postgres instances can't share one NFS volume.
+# Image: VectorChord build for CloudNativePG (Immich needs the vchord extension).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres-ha
+  namespace: db
+spec:
+  instances: 3
+  imageName: ghcr.io/tensorchord/cloudnative-vectorchord:16-0.4.3
+  imagePullPolicy: IfNotPresent
+  postgresql:
+    shared_preload_libraries:
+      - vchord.so
+  storage:
+    storageClass: longhorn-cnpg
+    size: 30Gi
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+  # Failover within ~30 s if an instance's node goes away
+  primaryUpdateStrategy: unsupervised
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi

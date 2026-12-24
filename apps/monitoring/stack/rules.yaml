@@ -1,0 +1,360 @@
+# Homelab-specific alert rules (on top of the chart's default Kubernetes/node/VictoriaMetrics rules).
+# Severity routing (values.yaml): critical -> ntfy urgent, warning -> ntfy default, info -> Grafana only.
+# TrueNAS pool capacity/health/SMART/scrub alerts come from TrueNAS itself (alert service "ntfy").
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: homelab
+  namespace: monitoring
+spec:
+  groups:
+    - name: uptime
+      interval: 30s
+      rules:
+        # one readable alert per failing Gatus check (Gatus itself does not push)
+        - alert: ServiceDown
+          expr: gatus_results_endpoint_success == 0
+          for: 3m
+          labels: {severity: warning}
+          annotations:
+            title: "Service down: {{ $labels.name }}"
+            summary: "{{ $labels.name }} ({{ $labels.group }}) has failed its health check for 3 minutes."
+            description: "Status page with the failing condition and history: https://status.umhomelab.com"
+        - alert: UptimeMonitorDown
+          expr: absent_over_time(gatus_results_endpoint_success[10m])
+          labels: {severity: warning}
+          annotations:
+            title: "Uptime monitoring is not running"
+            summary: "No Gatus results for 10 minutes: service checks are not being performed."
+    - name: smart-home
+      interval: 30s
+      rules:
+        # any restart of the radio/controller pods means a mesh or MQTT outage, even if it is short enough to miss a uptime check
+        - alert: SmartHomeCriticalPodRestarted
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"otbr|matter|zigbee|q"}[10m]) > 0
+          labels: {severity: critical}
+          annotations:
+            title: "{{ $labels.namespace }}/{{ $labels.pod }} restarted"
+            summary: "Container {{ $labels.container }} in {{ $labels.namespace }} restarted in the last 10 minutes. Thread, Matter or Zigbee were down while it restarted."
+        - alert: HomeAssistantPodRestarted
+          expr: increase(kube_pod_container_status_restarts_total{namespace="hass"}[10m]) > 0
+          labels: {severity: warning}
+          annotations:
+            title: "Home Assistant restarted"
+            summary: "Home Assistant restarted in the last 10 minutes."
+        - alert: SmartHomePodNotReady
+          expr: kube_pod_status_ready{namespace=~"hass|matter|zigbee|q",condition="true"} == 0
+          for: 2m
+          labels: {severity: critical}
+          annotations:
+            title: "{{ $labels.namespace }}/{{ $labels.pod }} not ready"
+            summary: "{{ $labels.pod }} has not been Ready for 2 minutes."
+        # Thread needs ONE border router ready at a time: the repo `otbr` deployment and `otbr-bnutzer` are alternatives
+        # (one is scaled to 0 on purpose), so a single not-ready pod is not an outage. Alert only when none is ready.
+        - alert: OtbrDown
+          expr: (sum(kube_pod_status_ready{namespace="otbr",condition="true"}) or vector(0)) == 0
+          for: 2m
+          labels: {severity: critical}
+          annotations:
+            title: "Thread border router is down"
+            summary: "No otbr pod has been Ready for 2 minutes (otbr or otbr-bnutzer). The Thread mesh and every Matter device are down. Check `kubectl get pods -n otbr`."
+    - name: matter-qr
+      interval: 60s
+      rules:
+        # Cross-check Matter server <-> qr.umhomelab.com dashboard (apps/smart/matter-qr). New nodes are added to the dashboard
+        # automatically, so a node that is on the server but not in the dashboard registry means the registry cannot be written.
+        - alert: MatterDeviceMissingFromQrDashboard
+          expr: matterqr_devices_missing_from_dashboard > 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            title: "Matter device missing from the QR dashboard"
+            summary: "{{ $value }} Matter node(s) are on the Matter server but not in the qr.umhomelab.com registry (it cannot be saved). Check the matter-qr pod and its volume."
+        - alert: MatterDeviceNotReviewedInQrDashboard
+          expr: matterqr_devices_new > 0
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            title: "New Matter device to record"
+            summary: "{{ $value }} new Matter device(s) appeared. Name it and record its setup code at https://qr.umhomelab.com while the sticker is still at hand."
+        - alert: MatterDeviceWithoutSetupCode
+          expr: matterqr_devices_missing_code > 0
+          for: 24h
+          labels: {severity: warning}
+          annotations:
+            title: "Matter devices without a recorded setup code"
+            summary: "{{ $value }} Matter device(s) have no setup code in https://qr.umhomelab.com. Without it a device removed from the fabric (or stuck) cannot be set up again."
+        - alert: MatterQrInvalidSetupCode
+          expr: matterqr_devices_invalid_code > 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            title: "Invalid Matter setup code recorded"
+            summary: "{{ $value }} recorded setup code(s) are invalid or belong to another device model. Fix them at https://qr.umhomelab.com."
+        - alert: MatterDeviceRemovedStillListed
+          expr: matterqr_devices_stale > 0
+          for: 1h
+          labels: {severity: info}
+          annotations:
+            title: "Matter device gone from the server"
+            summary: "{{ $value }} device(s) in the QR dashboard are no longer on the Matter server (removed, or the server lost them). Keep their codes if the device may be re-added."
+        - alert: MatterQrDashboardSyncStale
+          expr: time() - matterqr_last_sync_success_timestamp_seconds > 900
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            title: "Matter QR dashboard is not syncing"
+            summary: "The QR dashboard has not reached the Matter server for 15 minutes, so its cross-check is stale."
+        - alert: MatterQrDashboardMetricsMissing
+          expr: absent(matterqr_last_sync_success_timestamp_seconds)
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            title: "Matter QR dashboard metrics missing"
+            summary: "No metrics from the matter-qr app for 10 minutes: the cross-check of Matter devices against the dashboard is not running."
+    - name: proxmox
+      interval: 60s
+      rules:
+        - alert: ProxmoxNodeDown
+          expr: pve_up{id=~"node/.+"} == 0
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "Proxmox node {{ $labels.id }} is down"
+            description: "The Proxmox API reports {{ $labels.id }} as offline for 5 minutes."
+        - alert: ProxmoxHostExporterDown
+          expr: up{role="proxmox"} == 0
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "Proxmox host {{ $labels.nodename }} unreachable"
+            description: "node-exporter on {{ $labels.instance }} has not answered for 5 minutes (host down or network issue)."
+        - alert: ProxmoxHostMemoryHigh
+          # replaces the chart's NodeMemoryHighUtilization (90%): elitedesk-1/-2 have 16 GB RAM and run a 12 GB VM by design (homeserver has 32 GB)
+          expr: (1 - node_memory_MemAvailable_bytes{role="proxmox"} / node_memory_MemTotal_bytes{role="proxmox"}) > 0.95
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Proxmox host {{ $labels.nodename }} is almost out of RAM"
+            description: "Less than 5% RAM available on {{ $labels.nodename }} for 30 minutes: VMs may start swapping or be OOM-killed."
+        - alert: ProxmoxGuestDown
+          # only guests with start-on-boot (onboot=1) in Proxmox. The pve exporter re-reads the flag on every scrape,
+          # so turning autostart on or off for a VM changes what is alerted without editing this rule.
+          # Today that is 301 (e1), 302 (e2), 303 (hs); 222 (haos) has onboot=0 and is not alerted.
+          expr: (pve_up{id=~"(qemu|lxc)/.+"} == 0) and on(id) (pve_onboot_status == 1)
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "Proxmox guest {{ $labels.id }} is not running"
+            description: "Guest {{ $labels.id }} should always be running (Kairos K3s node) but has been stopped for 10 minutes."
+        - alert: ProxmoxStorageFilling
+          expr: (pve_disk_usage_bytes{id=~"storage/.+"} / pve_disk_size_bytes{id=~"storage/.+"}) > 0.85 and pve_disk_size_bytes > 0
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Proxmox storage {{ $labels.id }} is {{ $value | humanizePercentage }} full"
+        - alert: ProxmoxStorageFull
+          expr: (pve_disk_usage_bytes{id=~"storage/.+"} / pve_disk_size_bytes{id=~"storage/.+"}) > 0.95 and pve_disk_size_bytes > 0
+          for: 10m
+          labels: {severity: critical}
+          annotations:
+            summary: "Proxmox storage {{ $labels.id }} is {{ $value | humanizePercentage }} full"
+        - alert: PveExporterFailing
+          expr: up{job="pve"} == 0
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "Proxmox API scrape failing for {{ $labels.instance }}"
+            description: "pve-exporter cannot read the Proxmox API (token revoked/expired, or API down)."
+
+    - name: truenas
+      interval: 60s
+      rules:
+        - alert: TrueNASMetricsMissing
+          expr: absent_over_time({__name__="truenas.nas.system.uptime.uptime"}[15m])
+          labels: {severity: warning}
+          annotations:
+            summary: "No metrics from TrueNAS for 15 minutes"
+            description: "The TrueNAS Graphite exporter stopped sending (NAS down, exporter disabled, or ingest IP 192.168.31.210 unreachable)."
+        - alert: TrueNASDiskHot
+          # some SSDs report a bogus 128 C: ignore readings >= 100
+          expr: (last_over_time({__name__=~"truenas[.]nas[.]truenas_disk_temp[.].+"}[30m]) > 55) < 100
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "TrueNAS disk running hot ({{ $value }} C)"
+            description: "{{ $labels.__name__ }}"
+        - alert: TrueNASCPUHot
+          expr: max(last_over_time({__name__="truenas.nas.cputemp.temperatures.cpu"}[10m])) > 85
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "TrueNAS CPU at {{ $value }} C"
+
+    - name: storage-nfs
+      interval: 60s
+      rules:
+        - alert: NFSClientRetransmissions
+          expr: rate(node_nfs_rpc_retransmissions_total[10m]) > 0.1
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "NFS retransmissions on {{ $labels.instance }}"
+            description: "The NFS client on {{ $labels.instance }} is retransmitting RPCs ({{ $value | humanize }}/s): TrueNAS slow, overloaded or network issue."
+        - alert: KubeletVolumeAlmostFull
+          expr: (kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes) < 0.10 and kubelet_volume_stats_capacity_bytes > 0
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} has < 10% free"
+
+    - name: certificates
+      interval: 5m
+      rules:
+        - alert: CertificateExpiringSoon
+          expr: (certmanager_certificate_expiration_timestamp_seconds - time()) < 14 * 86400
+          for: 1h
+          labels: {severity: warning}
+          annotations:
+            summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}"
+            description: "cert-manager has not renewed it yet; check the Certificate/Order/Challenge resources."
+        - alert: CertificateExpiryImminent
+          expr: (certmanager_certificate_expiration_timestamp_seconds - time()) < 3 * 86400
+          for: 10m
+          labels: {severity: critical}
+          annotations:
+            summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}"
+        - alert: CertificateNotReady
+          expr: certmanager_certificate_ready_status{condition="False"} == 1
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} is not Ready"
+
+    - name: observability
+      interval: 60s
+      rules:
+        - alert: ObservabilityStorageFilling
+          # VMSingle / VictoriaLogs data lives on TrueNAS wdredssd2tb/k8s (quota 300G)
+          # on NFS the volume stats are the dataset's (quota-limited) free space
+          expr: (kubelet_volume_stats_available_bytes{persistentvolumeclaim=~"vmsingle-vm|vlsingle-vm"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim=~"vmsingle-vm|vlsingle-vm"}) < 0.15
+          for: 1h
+          labels: {severity: warning}
+          annotations:
+            summary: "Observability volume {{ $labels.persistentvolumeclaim }} has < 15% free"
+            description: "Lower retention in values.yaml (vmsingle 90d / vlsingle 30d) or raise the wdredssd2tb/k8s quota."
+        - alert: NoLogsIngested
+          expr: sum(rate(vl_rows_ingested_total[15m])) == 0
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "VictoriaLogs ingested no log lines for 15 minutes"
+            description: "vlagent or VictoriaLogs is broken: logs are not being collected."
+
+    - name: network
+      interval: 60s
+      rules:
+        # ---- ingress (Traefik): where requests get slow or fail
+        - alert: IngressServiceSlow
+          # GET/HEAD over plain http only: websockets, streams and uploads are counted when they end and would always look slow
+          expr: |
+            histogram_quantile(0.95, sum by (le, service) (rate(traefik_router_request_duration_seconds_bucket{protocol="http",method=~"GET|HEAD"}[10m]))) > 5
+            and on (service) sum by (service) (rate(traefik_router_requests_total{protocol="http"}[10m])) > 0.02
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "Slow responses behind Traefik: {{ $labels.service }} p95 = {{ $value | humanizeDuration }}"
+            description: "Dashboard Homelab / Network, panel 'Slowest services' and the origin-vs-overhead split. Slow origin = the app, slow overhead = Traefik/Authentik/network."
+        - alert: IngressServiceErrors
+          expr: |
+            sum by (service) (rate(traefik_router_requests_total{code=~"5.."}[10m]))
+              / sum by (service) (rate(traefik_router_requests_total[10m])) > 0.1
+            and on (service) sum by (service) (rate(traefik_router_requests_total[10m])) > 0.05
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.service }}: {{ $value | humanizePercentage }} of requests fail with 5xx"
+        - alert: IngressNoMetrics
+          expr: absent_over_time(traefik_entrypoint_requests_total[10m])
+          labels: {severity: warning}
+          annotations:
+            summary: "No Traefik metrics for 10 minutes (ingress down or not scraped)"
+        # ---- DNS / ad blocking (AdGuard Home)
+        - alert: AdGuardDown
+          expr: (adguard_running != 1) or absent(adguard_running)
+          for: 3m
+          labels: {severity: warning}
+          annotations:
+            summary: "AdGuard Home DNS is down"
+            description: "Clients with a public resolver as 2nd DNS keep resolving (without ad blocking); clients without one have no DNS."
+        - alert: AdGuardUpstreamSlow
+          expr: adguard_avg_processing_time_seconds > 0.5
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "AdGuard average DNS answer time {{ $value | humanizeDuration }}"
+            description: "Upstreams (Cloudflare/Quad9 DoH) are slow or failing over to the fallback resolvers. Per-upstream times: Homelab / Network."
+        - alert: AdGuardProtectionOff
+          expr: adguard_protection_enabled == 0
+          for: 1h
+          labels: {severity: info}
+          annotations:
+            summary: "AdGuard filtering is switched off"
+        # ---- node network health (bottlenecks below the ingress)
+        - alert: NodeNetworkErrors
+          expr: sum by (instance) (rate(node_network_receive_errs_total{device!~"lo|veth.*|cni.*|flannel.*|cali.*"}[10m]) + rate(node_network_transmit_errs_total{device!~"lo|veth.*|cni.*|flannel.*|cali.*"}[10m])) > 1
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.instance }}: network interface errors {{ $value | humanize }}/s"
+        - alert: NodeTcpRetransmitsHigh
+          expr: rate(node_netstat_Tcp_RetransSegs[10m]) / rate(node_netstat_Tcp_OutSegs[10m]) > 0.03
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.instance }}: {{ $value | humanizePercentage }} of TCP segments are retransmitted (lossy or saturated link)"
+        - alert: NodeConntrackNearLimit
+          expr: node_nf_conntrack_entries / node_nf_conntrack_entries_limit > 0.8
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.instance }}: conntrack table {{ $value | humanizePercentage }} full (new connections will be dropped)"
+    - name: backups
+      interval: 5m
+      rules:
+        # Kopia snapshots run daily (apps 05:00, data/pics 05:30, k8s 05:41); metrics come from apps/backup/kopia/backup-metrics-exporter.yaml (hourly)
+        - alert: BackupSnapshotStale
+          expr: time() - homelab_backup_last_snapshot_timestamp_seconds > 36 * 3600
+          for: 1h
+          labels: {severity: warning}
+          annotations:
+            title: "Backup too old: {{ $labels.source }}"
+            summary: "The latest Kopia snapshot of {{ $labels.source }} is more than 36 hours old."
+        - alert: BackupSnapshotErrors
+          expr: homelab_backup_last_snapshot_errors > 0
+          for: 1h
+          labels: {severity: warning}
+          annotations:
+            title: "Backup has errors: {{ $labels.source }}"
+            summary: "The latest Kopia snapshot of {{ $labels.source }} reported {{ $value }} error(s) (files it could not read)."
+        - alert: BackupExporterStale
+          expr: absent_over_time(homelab_backup_exporter_last_run_timestamp_seconds[3h]) or (time() - homelab_backup_exporter_last_run_timestamp_seconds > 2 * 3600)
+          labels: {severity: warning}
+          annotations:
+            title: "Backup metrics exporter not running"
+            summary: "Backup freshness has not been exported for 2 hours, so the backup alerts are blind. Check the kopia-backup-metrics CronJob in namespace backup."
+    - name: memory
+      interval: 60s
+      rules:
+        # Any container (all namespaces) killed for exceeding its memory limit. The restart counter increases once per
+        # kill; the OOMKilled reason stays on the container until its next restart, so the alert stays firing for 15 minutes.
+        # Routed to its own ntfy topic homelab-memory (values.yaml, route category=memory).
+        - alert: ContainerOOMKilled
+          expr: |
+            increase(kube_pod_container_status_restarts_total[15m]) > 0
+            and on (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1)
+          labels: {severity: warning, category: memory}
+          annotations:
+            title: "Out of memory: {{ $labels.namespace }}/{{ $labels.pod }}"
+            summary: "Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} was killed for exceeding its memory limit and restarted. Raise its memory limit in the app's values, or check for a leak."
+            description: "Check the memory history in Grafana (Homelab / Overview, or Explore with container_memory_working_set_bytes) and `kubectl get pod -n {{ $labels.namespace }} {{ $labels.pod }}`."

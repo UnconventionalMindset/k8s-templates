@@ -1,0 +1,90 @@
+{
+ "3": {
+  "name": "Fan",
+  "area": "Bathroom"
+ },
+ "4": {
+  "name": "Nightstands",
+  "area": "Bedroom"
+ },
+ "8": {
+  "name": "Pendant",
+  "area": "Kitchen"
+ },
+ "9": {
+  "name": "Spots",
+  "area": "Shower"
+ },
+ "10": {
+  "name": "Spots",
+  "area": "Kitchen"
+ },
+ "11": {
+  "name": "Gangway",
+  "area": "Living Room"
+ },
+ "12": {
+  "name": "Cabinets",
+  "area": "Kitchen"
+ },
+ "13": {
+  "name": "Spots",
+  "area": "Bathroom"
+ },
+ "14": {
+  "name": "LED",
+  "area": "Bathroom"
+ },
+ "15": {
+  "name": "LED",
+  "area": "Shower"
+ },
+ "16": {
+  "name": "Spots",
+  "area": "Corridor"
+ },
+ "18": {
+  "name": "Mirror",
+  "area": "Shower"
+ },
+ "22": {
+  "name": "Fan",
+  "area": "Shower"
+ },
+ "23": {
+  "name": "Inner corridor",
+  "area": "Passage"
+ },
+ "34": {
+  "name": "Red Wheel",
+  "area": "Bedroom"
+ },
+ "35": {
+  "name": "White wheel",
+  "area": "Living Room"
+ },
+ "36": {
+  "name": "Thermostat",
+  "area": "Living Room"
+ },
+ "38": {
+  "name": "Green Wheel",
+  "area": "Kitchen"
+ },
+ "39": {
+  "name": "Matter device 3",
+  "area": "Living Room"
+ },
+ "40": {
+  "name": "Matter device 4",
+  "area": "Living Room"
+ },
+ "46": {
+  "name": "Button TR",
+  "area": "Kitchen"
+ },
+ "47": {
+  "name": "Button TL",
+  "area": "Kitchen"
+ }
+}

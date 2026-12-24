@@ -64,3 +64,26 @@ service:
   type: LoadBalancer
   spec:
     loadBalancerIP: 192.168.31.100
+
+# ---- traffic analysis (dashboard "Homelab / Network", alerts in apps/monitoring/stack/rules.yaml)
+# JSON access log on stdout -> vlagent -> VictoriaLogs. Per request: Duration (total), OriginDuration (backend time),
+# so "slow because of the app" vs "slow because of Traefik/Authentik/network" can be told apart.
+# Headers (cookies, Authorization) are dropped, query parameters too.
+accessLog:
+  enabled: true
+  format: json
+  bufferingSize: 100
+  fields:
+    defaultMode: keep
+    headers:
+      defaultMode: drop
+    queryParameters:
+      defaultMode: drop
+
+metrics:
+  prometheus:
+    addEntryPointsLabels: true
+    addRoutersLabels: true
+    addServicesLabels: true
+    # finer latency buckets (seconds) than the 0.1/0.3/1.2/5 default, so p95 is readable between 50 ms and 30 s
+    buckets: "0.025,0.05,0.1,0.25,0.5,1,2.5,5,10,30"

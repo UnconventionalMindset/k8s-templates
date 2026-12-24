@@ -1,0 +1,37 @@
+# Read access to the dynamic-volume share (dataset ssd120/k8s, StorageClass nfs-dynamic)
+# so Kopia can snapshot every dynamically provisioned app directory: /backups/k8s/<namespace>-<pvc>/
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kopia-k8s-nfs
+spec:
+  capacity:
+    storage: 1070Gi
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs
+  persistentVolumeReclaimPolicy: Retain
+  mountOptions:
+    - hard
+    - nfsvers=4.2
+    - rsize=1048576
+    - wsize=1048576
+    - noatime
+  nfs:
+    server: 192.168.31.99
+    path: "/mnt/ssd120/k8s"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kopia-k8s-nfs
+  namespace: backup
+spec:
+  volumeName: kopia-k8s-nfs
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs
+  resources:
+    requests:
+      # minimum capacity
+      storage: 100Mi

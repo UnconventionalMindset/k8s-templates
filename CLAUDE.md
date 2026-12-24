@@ -10,7 +10,7 @@ This homelab environment consists of a Proxmox cluster running Kairos VMs with K
 |----------|------------|---------|------|-------|
 | homeserver | 192.168.31.84 | ~/.ssh/coreos | root | Proxmox host 1 |
 | elitedesk-2 | 192.168.31.86 | ~/.ssh/coreos | root | Proxmox host 2 |
-| elitedesk-1 | 192.168.31.85 | ~/.ssh/coreos | root | Proxmox host 3 (runs the e1 node VM and the haos VM) |
+| elitedesk-1 | 192.168.31.85 | ~/.ssh/coreos | root | Proxmox host 3 (runs the e1 node VM) |
 
 ### Kairos VMs (K3s Nodes)
 

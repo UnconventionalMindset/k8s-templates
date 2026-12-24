@@ -1,0 +1,12 @@
+# kubernetes-csi/csi-driver-nfs, used for DYNAMIC NFS volumes (see storageclass.yaml).
+# Install:
+#   helm repo add csi-driver-nfs https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts
+#   helm upgrade --install csi-driver-nfs csi-driver-nfs/csi-driver-nfs --version 4.13.6 \
+#     -n kube-system -f apps/storage/csi-driver-nfs/values.yaml
+#   kubectl apply -f apps/storage/csi-driver-nfs/storageclass.yaml
+controller:
+  replicas: 1          # small cluster; the controller only creates/removes subdirectories
+  runOnControlPlane: false
+# Snapshots are done on the TrueNAS side (ZFS periodic snapshots) and with Kopia, not via CSI.
+externalSnapshotter:
+  enabled: false

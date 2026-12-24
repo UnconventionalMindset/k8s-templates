@@ -1,0 +1,13 @@
+# Health endpoint for the bnutzer router. Service endpoints only list pods that pass the readiness probe (`ot-ctl state`),
+# so a successful connection to this Service means otbr-agent is answering, not just that the container is up.
+# Used by the Gatus check "OpenThread border router" (apps/monitoring/stack/gatus.yaml). Leaves otbr-bnutzer itself unchanged.
+apiVersion: v1
+kind: Service
+metadata:
+  name: otbr-bnutzer
+  namespace: otbr
+spec:
+  selector:
+    app: otbr-bnutzer
+  ports:
+    - {name: rest, protocol: TCP, port: 8081, targetPort: 8081}

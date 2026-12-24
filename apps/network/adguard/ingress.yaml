@@ -1,0 +1,19 @@
+# AdGuard Home web UI at https://adguard.umhomelab.com, protected by AdGuard's own login (user admin, secret adguard-admin).
+# Not behind Authentik: that needs an Authentik Proxy Provider for this host (forward_single + outpost), same pattern as
+# hass/thread/matter. Add the `authentik` middleware + outpost route below once it exists, then AdGuard's login is a 2nd layer.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: adguard
+  namespace: adguard
+spec:
+  ingressClassName: traefik-external
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`adguard.umhomelab.com`)
+      kind: Rule
+      services:
+        - name: adguard-web
+          port: 3000
+  tls: {}

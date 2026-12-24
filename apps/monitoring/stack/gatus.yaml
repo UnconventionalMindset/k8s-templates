@@ -1,0 +1,183 @@
+# Gatus: uptime checks + status page (https://status.umhomelab.com, behind Authentik).
+# Checks are code: edit the ConfigMap below and `kubectl apply`; Gatus reloads its config automatically.
+# History lives in Postgres (db "gatus", secret gatus-db). Failing checks alert via vmalert rule ServiceDown.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gatus-config
+  namespace: monitoring
+data:
+  config.yaml: |
+    storage:
+      type: postgres
+      path: "postgres://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:5432/${DB_NAME}?sslmode=disable"
+    metrics: true
+    web:
+      port: 8080
+    ui:
+      title: "Homelab status"
+      header: "Homelab status"
+      dark-mode: true
+    # No direct alerting: vmalert rule "ServiceDown" (rules.yaml) turns failing checks into normal alerts,
+    # so every notification has the same readable format, grouping and silencing (Alertmanager -> ntfy).
+
+    # ---- shared defaults (YAML anchors)
+    x-internal: &internal          # app answers at all (any status below 500)
+      interval: 60s
+      conditions: ["[STATUS] < 500", "[RESPONSE_TIME] < 5000"]
+    x-external: &external          # through Traefik (+Authentik): 2xx or auth redirect, valid cert
+      interval: 120s
+      conditions:
+        - "[STATUS] == any(200, 302, 307)"
+        - "[RESPONSE_TIME] < 5000"
+        - "[CERTIFICATE_EXPIRATION] > 336h"
+    x-tcp: &tcp
+      interval: 60s
+      conditions: ["[CONNECTED] == true"]
+
+    endpoints:
+      # ---------------- Core
+      - {<<: *external, name: Authentik, group: Core, url: "https://auth.umhomelab.com/"}
+      - {<<: *internal, name: Authentik (backend), group: Core, url: "http://authentik-server.auth.svc/-/health/live/", conditions: ["[STATUS] == 200"]}
+      - {<<: *external, name: Vaultwarden, group: Core, url: "https://password.umhomelab.com/alive"}
+      - {<<: *tcp, name: Postgres, group: Core, url: "tcp://postgres.db.svc.cluster.local:5432"}
+      - {<<: *tcp, name: Redis, group: Core, url: "tcp://redis-master.db.svc.cluster.local:6379"}
+      - {<<: *external, name: Homarr, group: Core, url: "https://umhomelab.com/"}
+
+      # ---------------- Infrastructure
+      - {<<: *tcp, name: "k8s API e1", group: Infrastructure, url: "tcp://192.168.31.191:6443"}
+      - {<<: *tcp, name: "k8s API e2", group: Infrastructure, url: "tcp://192.168.31.192:6443"}
+      - {<<: *tcp, name: "k8s API hs", group: Infrastructure, url: "tcp://192.168.31.193:6443"}
+      - {<<: *internal, name: "Proxmox homeserver", group: Infrastructure, url: "https://192.168.31.84:8006/", client: {insecure: true}, conditions: ["[STATUS] == 200"]}
+      - {<<: *internal, name: "Proxmox elitedesk-1", group: Infrastructure, url: "https://192.168.31.85:8006/", client: {insecure: true}, conditions: ["[STATUS] == 200"]}
+      - {<<: *internal, name: "Proxmox elitedesk-2", group: Infrastructure, url: "https://192.168.31.86:8006/", client: {insecure: true}, conditions: ["[STATUS] == 200"]}
+      - {<<: *internal, name: "TrueNAS UI", group: Infrastructure, url: "https://192.168.31.99/", client: {insecure: true}}
+      - {<<: *tcp, name: "TrueNAS NFS", group: Infrastructure, url: "tcp://192.168.31.99:2049"}
+      - {<<: *tcp, name: "TrueNAS SSH", group: Infrastructure, url: "tcp://192.168.31.99:22"}
+      - {<<: *external, name: "Traefik dashboard", group: Infrastructure, url: "https://traefik.umhomelab.com/"}
+
+      # ---------------- Smart home
+      - {<<: *external, name: Home Assistant, group: Smart home, url: "https://ha.umhomelab.com/manifest.json", conditions: ["[STATUS] == 200", "[RESPONSE_TIME] < 5000", "[CERTIFICATE_EXPIRATION] > 336h"]}
+      - {<<: *internal, name: Zigbee2MQTT, group: Smart home, url: "http://zigbee-svc.zigbee.svc/"}
+      - {<<: *tcp, name: Mosquitto MQTT, group: Smart home, url: "tcp://192.168.31.200:1883"}
+      - {<<: *internal, name: Matter server, group: Smart home, url: "http://matter-server.matter.svc:5580/"}
+      # Service endpoints exist only while the pod is Ready (ot-ctl state), so this checks the border router itself
+      - {<<: *tcp, name: OpenThread border router, group: Smart home, url: "tcp://otbr-bnutzer.otbr.svc:8081"}
+      - {<<: *internal, name: "Zigbee coordinator UI (zb)", group: Smart home, url: "https://zb.umhomelab.com/", interval: 120s}
+      - {<<: *internal, name: Matter QR dashboard (backend), group: Smart home, url: "http://matter-qr.matter.svc:8080/healthz", conditions: ["[STATUS] == 200"]}
+      - {<<: *external, name: Matter QR dashboard, group: Smart home, url: "https://qr.umhomelab.com/healthz", conditions: ["[STATUS] == 200", "[RESPONSE_TIME] < 5000", "[CERTIFICATE_EXPIRATION] > 336h"]}
+
+      # ---------------- Network (DNS / ad blocking)
+      - {name: "AdGuard DNS (resolves)", group: Network, url: "192.168.31.212", interval: 60s, dns: {query-name: "example.com", query-type: A}, conditions: ["[DNS_RCODE] == NOERROR"]}
+      - {name: "AdGuard DNS (blocks ads)", group: Network, url: "192.168.31.212", interval: 60s, dns: {query-name: "doubleclick.net", query-type: A}, conditions: ["[DNS_RCODE] == NOERROR", "[BODY] == 0.0.0.0"]}
+      - {<<: *internal, name: "AdGuard web (internal)", group: Network, url: "http://adguard-web.adguard.svc:3000/", conditions: ["[STATUS] < 400"]}
+
+      # ---------------- Media
+      - {<<: *internal, name: Jellyfin, group: Media, url: "http://192.168.31.244:8096/health", conditions: ["[STATUS] == 200", "[BODY] == Healthy"]}
+      - {<<: *external, name: Immich, group: Media, url: "https://immich.umhomelab.com/api/server/ping", conditions: ["[STATUS] == 200", "[RESPONSE_TIME] < 5000", "[CERTIFICATE_EXPIRATION] > 336h"]}
+      - {<<: *internal, name: Seerr, group: Media, url: "http://seerr-svc.rr.svc/"}
+      - {<<: *internal, name: Sonarr, group: Media, url: "http://sonarr-svc.rr.svc/ping"}
+      - {<<: *internal, name: Radarr, group: Media, url: "http://radarr-svc.rr.svc/ping"}
+      - {<<: *internal, name: Prowlarr, group: Media, url: "http://prowlarr-svc.rr.svc/ping"}
+      - {<<: *internal, name: Bazarr, group: Media, url: "http://bazarr-svc.rr.svc/"}
+      - {<<: *internal, name: qBittorrent, group: Media, url: "http://qbit-svc.qbit.svc/"}
+      - {<<: *internal, name: Torrentio, group: Media, url: "http://torrentio.torrentio.svc:7000/"}
+
+      # ---------------- Tools
+      - {<<: *internal, name: Code server, group: Tools, url: "http://code-svc.code.svc/"}
+      - {<<: *internal, name: Kopia, group: Tools, url: "http://kopia-svc.backup.svc/"}
+      - {<<: *internal, name: Headlamp, group: Tools, url: "http://headlamp.headlamp.svc/"}
+      - {<<: *internal, name: Radar, group: Tools, url: "http://radar.radar.svc:9280/"}
+      - {<<: *internal, name: Guacamole, group: Tools, url: "http://guacamole.guaca.svc/"}
+
+      # ---------------- Observability
+      - {<<: *internal, name: Grafana, group: Observability, url: "http://vm-grafana.monitoring.svc/api/health", conditions: ["[STATUS] == 200"]}
+      - {<<: *internal, name: VictoriaMetrics, group: Observability, url: "http://vmsingle-vm.monitoring.svc:8428/health", conditions: ["[STATUS] == 200"]}
+      - {<<: *internal, name: VictoriaLogs, group: Observability, url: "http://vlsingle-vm.monitoring.svc:9428/health", conditions: ["[STATUS] == 200"]}
+      - {<<: *internal, name: Alertmanager, group: Observability, url: "http://vmalertmanager-vm.monitoring.svc:9093/-/healthy", conditions: ["[STATUS] == 200"]}
+      - {<<: *internal, name: ntfy, group: Observability, url: "http://ntfy.monitoring.svc/v1/health", conditions: ["[STATUS] == 200", "[BODY].healthy == true"]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gatus
+  namespace: monitoring
+  labels: {app: gatus}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: gatus}
+  template:
+    metadata:
+      labels: {app: gatus}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+        - name: gatus
+          image: docker.io/twinproduction/gatus:v5.38.0
+          env:
+            - {name: GATUS_CONFIG_PATH, value: /config/config.yaml}
+            - {name: DB_HOST, valueFrom: {secretKeyRef: {name: gatus-db, key: host}}}
+            - {name: DB_NAME, valueFrom: {secretKeyRef: {name: gatus-db, key: database}}}
+            - {name: DB_USER, valueFrom: {secretKeyRef: {name: gatus-db, key: user}}}
+            - {name: DB_PASSWORD, valueFrom: {secretKeyRef: {name: gatus-db, key: password}}}
+          ports:
+            - {name: http, containerPort: 8080}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 160Mi}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: config
+          configMap: {name: gatus-config}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gatus
+  namespace: monitoring
+  labels: {app: gatus}
+spec:
+  selector: {app: gatus}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: gatus
+  namespace: monitoring
+spec:
+  ingressClassName: traefik-external
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`status.umhomelab.com`) && PathPrefix(`/outpost.goauthentik.io/`)
+      kind: Rule
+      priority: 110
+      services:
+        - name: authentik-server
+          namespace: auth
+          port: 80
+    - match: Host(`status.umhomelab.com`)
+      kind: Rule
+      middlewares:
+        - name: authentik
+          namespace: auth
+      services:
+        - name: gatus
+          port: 80
+  tls: {}

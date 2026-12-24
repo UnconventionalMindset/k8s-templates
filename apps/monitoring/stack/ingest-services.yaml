@@ -1,0 +1,38 @@
+# External ingest endpoints on one shared MetalLB IP (192.168.31.210):
+#   2003/tcp  Graphite plaintext -> VictoriaMetrics   (TrueNAS reporting exporter)
+#   5140/tcp+udp syslog          -> VictoriaLogs      (Proxmox rsyslog, TrueNAS syslog)
+# externalTrafficPolicy Cluster: MetalLB IP sharing requires both services to use the same policy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vm-ingest
+  namespace: monitoring
+  annotations:
+    metallb.io/loadBalancerIPs: 192.168.31.210
+    metallb.io/allow-shared-ip: observability-ingest
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: vmsingle
+    app.kubernetes.io/instance: vm
+  ports:
+    - {name: graphite, port: 2003, targetPort: 2003, protocol: TCP}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vl-ingest
+  namespace: monitoring
+  annotations:
+    metallb.io/loadBalancerIPs: 192.168.31.210
+    metallb.io/allow-shared-ip: observability-ingest
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: vlsingle
+    app.kubernetes.io/instance: vm
+  ports:
+    - {name: syslog-tcp, port: 5140, targetPort: 5140, protocol: TCP}
+    - {name: syslog-udp, port: 5140, targetPort: 5140, protocol: UDP}

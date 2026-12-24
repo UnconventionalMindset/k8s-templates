@@ -1,0 +1,184 @@
+# AdGuard Home: network-wide ad/tracker blocking DNS resolver.
+#
+# DNS path: client -> AdGuard (192.168.31.212:53) -> primary upstreams (DoH: Cloudflare + Quad9, load-balanced)
+#           -> if all of them fail: fallback_dns (plain public DNS: 1.1.1.1, 9.9.9.9, 8.8.8.8).
+# Client side fallback (router DHCP): hand out 192.168.31.212 as DNS 1 and a public resolver (1.1.1.1) as DNS 2, so
+# the LAN keeps resolving (without blocking) even while this pod is being rescheduled.
+#
+# State (settings, query log, stats) is on a Longhorn volume, so the pod can run on any node. The seed config below is
+# only copied on the very first start; after that the UI owns the config on the volume (edit there, or delete the
+# file on the volume to re-seed).
+# Web UI (port 3000) is not on the DNS LAN IP; it is published at https://adguard.umhomelab.com (ingress.yaml) with
+# AdGuard's own login (user admin, password: kubectl -n adguard get secret adguard-admin -o jsonpath='{.data.password}' | base64 -d).
+# Monitoring: sidecar `exporter` (Prometheus metrics, scraped by vmagent), sidecar `querylog` (query log as JSON lines on
+# stdout -> VictoriaLogs). Dashboard "Homelab / Network", alerts in apps/monitoring/stack/rules.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: adguard
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: adguard-data
+  namespace: adguard
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: adguard-seed
+  namespace: adguard
+data:
+  AdGuardHome.yaml: |
+    http:
+      address: 0.0.0.0:3000
+    # no users in the seed. The live config on the volume has user `admin` (password in secret adguard-admin,
+    # not committed; the exporter reads it from there). Re-seeding would drop it: re-add it in the UI.
+    users: []
+    dns:
+      bind_hosts: [0.0.0.0]
+      port: 53
+      # primary: encrypted DoH upstreams, queried in parallel-ish load-balanced mode
+      upstream_dns:
+        - https://cloudflare-dns.com/dns-query
+        - https://dns.quad9.net/dns-query
+      upstream_mode: load_balance
+      # fallback: plain public DNS, used only when every primary upstream failed
+      fallback_dns:
+        - 1.1.1.1
+        - 9.9.9.9
+        - 8.8.8.8
+      # resolves the DoH hostnames themselves
+      bootstrap_dns:
+        - 1.1.1.1
+        - 9.9.9.9
+      cache_enabled: true
+      cache_size: 8388608
+      cache_optimistic: true
+      blocking_mode: default
+      enable_dnssec: false
+    filtering:
+      filtering_enabled: true
+      protection_enabled: true
+    filters:
+      - {enabled: true, url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt, name: AdGuard DNS filter, id: 1}
+      - {enabled: true, url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt, name: AdAway Default Blocklist, id: 2}
+      - {enabled: true, url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_48.txt, name: HaGeZi's Pro Blocklist, id: 48}
+    querylog:
+      enabled: true
+      file_enabled: true
+      interval: 168h
+      size_memory: 1000
+    statistics:
+      enabled: true
+      interval: 168h
+    schema_version: 32
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adguard
+  namespace: adguard
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate       # RWO volume, one owner
+  selector:
+    matchLabels: {app: adguard}
+  template:
+    metadata:
+      labels: {app: adguard}
+    spec:
+      tolerations:
+        - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+        - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: adguard-data}
+        - name: seed
+          configMap: {name: adguard-seed}
+      initContainers:
+        - name: seed-config
+          image: docker.io/library/busybox:1.37.0
+          command: [sh, -c, "mkdir -p /data/conf /data/work && [ -f /data/conf/AdGuardHome.yaml ] || cp /seed/AdGuardHome.yaml /data/conf/AdGuardHome.yaml"]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: seed, mountPath: /seed}
+      containers:
+        - name: adguard
+          image: docker.io/adguard/adguardhome:v0.107.80
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: dns-udp, containerPort: 53, protocol: UDP}
+            - {name: dns-tcp, containerPort: 53, protocol: TCP}
+            - {name: web, containerPort: 3000, protocol: TCP}
+          volumeMounts:
+            - {name: data, mountPath: /opt/adguardhome/conf, subPath: conf}
+            - {name: data, mountPath: /opt/adguardhome/work, subPath: work}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          readinessProbe:
+            tcpSocket: {port: 53}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: 53}
+            periodSeconds: 20
+            failureThreshold: 3
+        # query log (JSON lines written by AdGuard) -> stdout -> vlagent -> VictoriaLogs
+        - name: querylog
+          image: docker.io/library/busybox:1.37.0
+          command: [sh, -c, "mkdir -p /work/data; touch /work/data/querylog.json; exec tail -n 0 -F /work/data/querylog.json"]
+          volumeMounts:
+            - {name: data, mountPath: /work, subPath: work}
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {memory: 32Mi}
+        - name: exporter
+          image: ghcr.io/henrywhitaker3/adguard-exporter:v1.1.14
+          env:
+            - {name: ADGUARD_SERVERS, value: "http://localhost:3000"}
+            - name: ADGUARD_USERNAMES
+              valueFrom: {secretKeyRef: {name: adguard-admin, key: username}}
+            - name: ADGUARD_PASSWORDS
+              valueFrom: {secretKeyRef: {name: adguard-admin, key: password}}
+            - {name: INTERVAL, value: "30s"}
+          ports:
+            - {name: metrics, containerPort: 9618}
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {memory: 64Mi}
+---
+# DNS on the LAN. Local traffic policy keeps the real client IP (per-client stats / logs).
+apiVersion: v1
+kind: Service
+metadata:
+  name: adguard-dns
+  namespace: adguard
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 192.168.31.212
+  externalTrafficPolicy: Local
+  selector: {app: adguard}
+  ports:
+    - {name: dns-udp, port: 53, targetPort: 53, protocol: UDP}
+    - {name: dns-tcp, port: 53, targetPort: 53, protocol: TCP}
+---
+# web UI + metrics, cluster-internal only
+apiVersion: v1
+kind: Service
+metadata:
+  name: adguard-web
+  namespace: adguard
+  labels: {app: adguard}
+spec:
+  selector: {app: adguard}
+  ports:
+    - {name: web, port: 3000, targetPort: 3000}
+    - {name: metrics, port: 9618, targetPort: 9618}

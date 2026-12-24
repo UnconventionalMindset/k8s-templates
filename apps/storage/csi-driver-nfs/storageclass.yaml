@@ -1,0 +1,50 @@
+# Dynamic NFS volumes on TrueNAS: every PVC gets its own subdirectory under
+# 192.168.31.99:/mnt/ssd120/k8s  (dataset ssd120/k8s, hourly ZFS snapshots kept 1 week).
+# The pre-existing `nfs` class (static PVs) is intentionally left untouched.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nfs-dynamic
+provisioner: nfs.csi.k8s.io
+parameters:
+  server: 192.168.31.99
+  share: /mnt/ssd120/k8s
+  # <namespace>-<pvc-name> instead of the random pvc-<uid>: readable on TrueNAS and in Kopia
+  subDir: ${pvc.metadata.namespace}-${pvc.metadata.name}
+  # keep the directory (and its data) even if the PVC/PV is deleted
+  onDelete: retain
+  # directories are created by the (root) controller; apps run as arbitrary uids
+  mountPermissions: "0777"
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+allowVolumeExpansion: false   # NFS has no per-volume quota; requested size is informational
+mountOptions:
+  - hard
+  - nfsvers=4.2
+  - rsize=1048576
+  - wsize=1048576
+  - noatime
+---
+# Bulk dynamic volumes (observability data: VictoriaMetrics, VictoriaLogs) on the mirrored SSD pool
+# 192.168.31.99:/mnt/wdredssd2tb/k8s  (dataset wdredssd2tb/k8s, quota 300G, no snapshot task on purpose:
+# time-series data churns constantly and snapshots of it grow fast).
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nfs-dynamic-bulk
+provisioner: nfs.csi.k8s.io
+parameters:
+  server: 192.168.31.99
+  share: /mnt/wdredssd2tb/k8s
+  subDir: ${pvc.metadata.namespace}-${pvc.metadata.name}
+  onDelete: retain
+  mountPermissions: "0777"
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+allowVolumeExpansion: false
+mountOptions:
+  - hard
+  - nfsvers=4.2
+  - rsize=1048576
+  - wsize=1048576
+  - noatime

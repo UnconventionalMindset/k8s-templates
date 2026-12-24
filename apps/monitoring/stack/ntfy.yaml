@@ -1,0 +1,88 @@
+# ntfy: self-hosted push notifications (Android app "ntfy", server https://ntfy.umhomelab.com).
+# State (users, ACL, tokens, message cache) lives in Postgres (db "ntfy"), so the pod is stateless.
+# Config is the Secret "ntfy-config" (server.yml), created out of band: it contains the DB password,
+# bcrypt hashes and the publisher token. See README.md for how it was generated / how to rotate.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ntfy
+  namespace: monitoring
+  labels:
+    app: ntfy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ntfy
+  template:
+    metadata:
+      labels:
+        app: ntfy
+      annotations:
+        # bump to roll the pod after changing the ntfy-config secret
+        config/revision: "1"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: ntfy
+          image: docker.io/binwiederhier/ntfy:v2.37.2
+          args: ["serve", "--config", "/etc/ntfy/server.yml"]
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: metrics, containerPort: 9090}
+          volumeMounts:
+            - {name: config, mountPath: /etc/ntfy, readOnly: true}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          readinessProbe:
+            httpGet: {path: /v1/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /v1/health, port: http}
+            periodSeconds: 30
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: config
+          secret:
+            secretName: ntfy-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ntfy
+  namespace: monitoring
+  labels:
+    app: ntfy
+spec:
+  selector:
+    app: ntfy
+  ports:
+    - {name: http, port: 80, targetPort: http}
+    - {name: metrics, port: 9090, targetPort: metrics}
+---
+# No Authentik forward-auth: the Android app talks to the API directly; ntfy's own auth applies
+# (auth-default-access: deny-all).
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ntfy
+  namespace: monitoring
+spec:
+  ingressClassName: traefik-external
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`ntfy.umhomelab.com`)
+      kind: Rule
+      services:
+        - name: ntfy
+          port: 80
+  tls: {}

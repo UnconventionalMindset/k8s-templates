@@ -2,8 +2,9 @@
 # and version the Home Assistant "Matter Server" add-on (9.3.0) bundles. NOT python-matter-server: that is the older,
 # separate implementation and its storage is not interchangeable with this one.
 #
-# Runs on the node's own network because Matter discovery uses IPv6 link-local mDNS. It stays on the same node as the
-# OTBR so the Thread mesh route (interface wpan0) is local to this host. Fabric credentials and the node list live in
+# Runs on the node's own network because Matter discovery uses IPv6 link-local mDNS. It can run on any node, also a
+# different one than OTBR: it reaches Thread through the route OTBR advertises on the LAN (see the init container).
+# Fabric credentials and the node list live in
 # /data on NFS (subfolder matterjs/): losing them means every Matter device has to be commissioned again.
 # Never run two Matter servers on the same fabric data at the same time (for example this one and the HA add-on).
 apiVersion: apps/v1
@@ -26,15 +27,37 @@ spec:
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
-      nodeSelector:
-        kubernetes.io/hostname: e2
+      # Runs on any node, independent of OTBR. It reaches the Thread mesh through the route OTBR advertises on the
+      # LAN (router advertisement, route-info option), so the node must accept RAs with route info. OTBR only
+      # switches this on for the node it runs on (and Kairos defaults to accept_ra=0), so set it here on whatever
+      # node Matter lands on. Tested 2026-11-10: Matter on e1/hs with OTBR on e2, all 22 nodes online.
+      initContainers:
+        - name: ipv6-ra-sysctl
+          image: docker.io/library/busybox:1.37.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - sysctl -w net.ipv6.conf.ens18.accept_ra=2 net.ipv6.conf.ens18.accept_ra_rt_info_max_plen=64
+          securityContext:
+            privileged: true
+      # Reschedule after ~30 s instead of the default 300 s if the node dies.
+      tolerations:
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
       volumes:
         - name: matter-nfs
           persistentVolumeClaim:
             claimName: matter-nfs
       containers:
         - name: matter-server
-          image: ghcr.io/matter-js/matterjs-server:1.5.5
+          image: ghcr.io/matter-js/matterjs-server:1.6.1
           imagePullPolicy: IfNotPresent
           env:
             - name: TZ
@@ -54,6 +77,12 @@ spec:
             - name: FABRIC_ID
               value: "2"
             - name: ENABLE_TEST_NET_DCL
+              value: "true"
+            # Behind the Traefik ingress, the dashboard can't tell its own address, so it
+            # would otherwise prompt for the WebSocket URL on every new browser. This makes
+            # matter-server inject window.__MATTERJS_PRODUCTION_MODE__ into index.html, which
+            # makes the dashboard auto-derive wss://<host>/ws from the page's own URL instead.
+            - name: PRODUCTION_MODE
               value: "true"
           ports:
             - name: websocket
@@ -87,3 +116,35 @@ spec:
       protocol: TCP
       port: 5580
       targetPort: 5580
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: matter
+  namespace: matter
+spec:
+  ingressClassName: traefik-external
+  entryPoints:
+    - websecure
+  routes:
+    # Browser dashboard only: Home Assistant's Matter integration talks to the Service directly
+    # (ws://matter-server.matter.svc.cluster.local:5580/ws), not through this ingress, so forward-auth is safe here.
+    # Authentik outpost callback must be answered by the outpost directly (no forward-auth middleware),
+    # same pattern as hass (otherwise "oauth state does not match the session").
+    - match: Host(`matter.umhomelab.com`) && PathPrefix(`/outpost.goauthentik.io/`)
+      kind: Rule
+      priority: 110
+      services:
+        - name: authentik-server
+          namespace: auth
+          port: 80
+    - match: Host(`matter.umhomelab.com`)
+      kind: Rule
+      middlewares:
+        - name: authentik
+          namespace: auth
+      services:
+        - name: matter-server
+          namespace: matter
+          port: 5580
+  tls: {}

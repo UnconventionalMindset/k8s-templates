@@ -1,3 +1,8 @@
+> **Status (2026-11-10): this Democratic CSI plan was NOT implemented.** Democratic CSI is not installed, and several
+> files referenced below (`00-preflight-check.sh`, `add-labels.sh`) do not exist. New apps use dynamic NFS volumes
+> instead: see `apps/storage/csi-driver-nfs/README.md` (StorageClass `nfs-dynamic`). Existing apps stay on static PVs.
+> Reasons: no TrueNAS API key in the cluster, and the REST API that `freenas-api-nfs` uses is deprecated in TrueNAS 25.10+.
+
 # Democratic CSI + Uptime Kuma Setup
 
 ## 🎯 What's Ready
@@ -34,8 +39,9 @@ apps/monitoring/uptime-kuma/
 
 ### Supporting Documentation
 ```
-docs/
-├── DECISION-GUIDE.md               ← Comparison of all solutions
+docs/storage-provisioning/
+├── README.md                       ← This file
+├── decision-guide.md               ← Comparison of all solutions
 └── fix-current-pvcs/               ← Alternative: fix current setup
     ├── README.md
     ├── add-labels.sh
@@ -115,7 +121,7 @@ kubectl port-forward -n uptime-kuma svc/uptime-kuma 3001:3001
 |------|---------|
 | `EXECUTION-CHECKLIST.md` | **START HERE** - Step-by-step commands |
 | `UPTIME-KUMA-SETUP.md` | Detailed setup with troubleshooting |
-| `DECISION-GUIDE.md` | Why Democratic CSI vs alternatives |
+| `decision-guide.md` | Why Democratic CSI vs alternatives |
 | `security-setup.md` | Security analysis and hardening |
 
 ## 🎯 Success Criteria

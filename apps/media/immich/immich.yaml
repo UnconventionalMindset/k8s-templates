@@ -115,6 +115,9 @@ spec:
           volumeMounts:
             - name: cache
               mountPath: /cache
+          resources:
+            requests:
+              cpu: 250m
           livenessProbe:
             failureThreshold: 3
             httpGet:
@@ -122,7 +125,7 @@ spec:
               port: http
             initialDelaySeconds: 0
             periodSeconds: 10
-            timeoutSeconds: 1
+            timeoutSeconds: 10
           readinessProbe:
             failureThreshold: 3
             httpGet:
@@ -130,7 +133,7 @@ spec:
               port: http
             initialDelaySeconds: 0
             periodSeconds: 10
-            timeoutSeconds: 1
+            timeoutSeconds: 10
       volumes:
         - name: cache
           emptyDir: {}
@@ -225,6 +228,9 @@ spec:
               mountPath: /usr/src/app/upload/profile
             - name: uploads
               mountPath: /usr/src/app/upload/upload
+          resources:
+            requests:
+              cpu: 250m
           livenessProbe:
             failureThreshold: 3
             httpGet:
@@ -232,7 +238,7 @@ spec:
               port: http
             initialDelaySeconds: 0
             periodSeconds: 10
-            timeoutSeconds: 1
+            timeoutSeconds: 10
           readinessProbe:
             failureThreshold: 3
             httpGet:
@@ -240,7 +246,7 @@ spec:
               port: http
             initialDelaySeconds: 0
             periodSeconds: 10
-            timeoutSeconds: 1
+            timeoutSeconds: 10
           startupProbe:
             failureThreshold: 300
             httpGet:
@@ -248,7 +254,7 @@ spec:
               port: http
             initialDelaySeconds: 0
             periodSeconds: 10
-            timeoutSeconds: 1
+            timeoutSeconds: 10
       volumes:
         - name: backups
           persistentVolumeClaim:

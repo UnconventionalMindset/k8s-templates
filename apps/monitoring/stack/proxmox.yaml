@@ -1,0 +1,100 @@
+# Proxmox monitoring
+#  - prometheus-pve-exporter (in-cluster) reads the PVE API with the read-only token monitoring@pve!exporter
+#    (role PVEAuditor on /, secret monitoring/pve-exporter created out of band).
+#  - prometheus-node-exporter (apt package) on each Proxmox host, port 9100.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pve-exporter
+  namespace: monitoring
+  labels: {app: pve-exporter}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: pve-exporter}
+  template:
+    metadata:
+      labels: {app: pve-exporter}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+        - name: pve-exporter
+          image: docker.io/prompve/prometheus-pve-exporter:3.11.0
+          envFrom:
+            - secretRef: {name: pve-exporter}
+          env:
+            - {name: PVE_VERIFY_SSL, value: "false"}   # Proxmox self-signed certs
+          ports:
+            - {name: http, containerPort: 9221}
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {memory: 160Mi}
+          readinessProbe:
+            tcpSocket: {port: http}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}   # gunicorn worker heartbeat files
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 16Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pve-exporter
+  namespace: monitoring
+  labels: {app: pve-exporter}
+spec:
+  selector: {app: pve-exporter}
+  ports:
+    - {name: http, port: 9221, targetPort: http}
+---
+# One probe per Proxmox node: node-level metrics (node=1) for that node; cluster-wide guest/storage
+# metrics (cluster=1) only from the first node to avoid triplicates.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMScrapeConfig
+metadata:
+  name: proxmox-pve
+  namespace: monitoring
+spec:
+  path: /pve
+  interval: 60s
+  scrapeTimeout: 30s
+  staticConfigs:
+    - targets: ["192.168.31.84"]
+      labels: {pve_node: homeserver, cluster_scope: "1"}
+    - targets: ["192.168.31.85"]
+      labels: {pve_node: elitedesk-1, cluster_scope: "0"}
+    - targets: ["192.168.31.86"]
+      labels: {pve_node: elitedesk-2, cluster_scope: "0"}
+  relabelConfigs:
+    - {sourceLabels: [__address__], targetLabel: __param_target}
+    - {sourceLabels: [cluster_scope], targetLabel: __param_cluster}
+    - {targetLabel: __param_node, replacement: "1"}
+    - {sourceLabels: [__param_target], targetLabel: instance}
+    - {action: labeldrop, regex: cluster_scope}
+    - {targetLabel: __address__, replacement: pve-exporter.monitoring.svc:9221}
+    - {targetLabel: job, replacement: pve}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMScrapeConfig
+metadata:
+  name: proxmox-node-exporter
+  namespace: monitoring
+spec:
+  interval: 30s
+  staticConfigs:
+    - targets: ["192.168.31.84:9100"]
+      labels: {nodename: homeserver, role: proxmox}
+    - targets: ["192.168.31.85:9100"]
+      labels: {nodename: elitedesk-1, role: proxmox}
+    - targets: ["192.168.31.86:9100"]
+      labels: {nodename: elitedesk-2, role: proxmox}
+  relabelConfigs:
+    # same job label as the k8s node-exporter: default node alerts + "Node Exporter Full" cover the hosts
+    - {targetLabel: job, replacement: node-exporter}

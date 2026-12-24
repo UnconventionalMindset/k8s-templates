@@ -18,3 +18,23 @@ spec:
           namespace: radar
           port: 9280
   tls: {}
+---
+# MCP endpoint WITHOUT Authentik so MCP clients can connect.
+# Radar's service account is cluster-admin: keep this host LAN-only.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: radar-mcp
+  namespace: radar
+spec:
+  ingressClassName: traefik-external
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`radar-mcp.umhomelab.com`) && PathPrefix(`/mcp`)
+      kind: Rule
+      services:
+        - name: radar
+          namespace: radar
+          port: 9280
+  tls: {}

@@ -1,0 +1,82 @@
+# Kubernetes events (scheduling, OOMKilled, BackOff, FailedMount, evictions...) are kept only ~1h by the API server.
+# kubernetes-event-exporter prints every event as one JSON line on stdout; vlagent ships it to VictoriaLogs,
+# so events are searchable for the full log retention (30d):  kubernetes.container_name:event-exporter
+# RBAC is read-only on events only (no lookup of the involved objects, so no label/annotation enrichment).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: event-exporter
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: event-exporter
+rules:
+  - apiGroups: ["", "events.k8s.io"]
+    resources: [events]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: event-exporter
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: event-exporter}
+subjects:
+  - {kind: ServiceAccount, name: event-exporter, namespace: monitoring}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: event-exporter-config
+  namespace: monitoring
+data:
+  config.yaml: |
+    logLevel: fatal   # object lookups are not permitted (events-only RBAC); keep only the events on stdout
+    logFormat: json
+    maxEventAgeSeconds: 60
+    kubeQPS: 20
+    kubeBurst: 50
+    route:
+      routes:
+        - match:
+            - receiver: stdout
+    receivers:
+      - name: stdout
+        stdout:
+          deDot: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: event-exporter
+  namespace: monitoring
+  labels: {app: event-exporter}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: event-exporter}
+  template:
+    metadata:
+      labels: {app: event-exporter}
+    spec:
+      serviceAccountName: event-exporter
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+        - name: event-exporter
+          image: ghcr.io/resmoio/kubernetes-event-exporter:v1.7
+          args: ["-conf=/data/config.yaml"]
+          volumeMounts:
+            - {name: config, mountPath: /data, readOnly: true}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: config
+          configMap: {name: event-exporter-config}

@@ -1,0 +1,358 @@
+# Observability stack: victoria-metrics-k8s-stack (VictoriaMetrics operator + VMSingle + vmagent + vmalert +
+# Alertmanager + VictoriaLogs + vlagent + Grafana + kube-state-metrics + node-exporter + default rules/dashboards).
+#
+#   helm repo add vm https://victoriametrics.github.io/helm-charts/
+#   helm upgrade --install vm vm/victoria-metrics-k8s-stack --version 0.98.1 -n monitoring \
+#     -f apps/monitoring/stack/values.yaml
+#
+# Storage: TSDB + logs on NFS (StorageClass nfs-dynamic-bulk -> TrueNAS wdredssd2tb/k8s, quota 300G).
+# VictoriaMetrics documents NFS as supported storage. Grafana state lives in Postgres (db "grafana").
+# Secrets referenced here (grafana-db, ntfy-publisher) are created out of band, never committed.
+
+fullnameOverride: vm
+
+global:
+  clusterLabel: cluster
+
+# ------------------------------------------------------------------ metrics storage
+vmsingle:
+  enabled: true
+  spec:
+    retentionPeriod: "90d"
+    extraArgs:
+      dedup.minScrapeInterval: 30s
+      # TrueNAS built-in Graphite exporter pushes here (exposed via the "vm-ingest" LoadBalancer service)
+      graphiteListenAddr: ":2003"
+      graphite.sanitizeMetricName: "true"
+      search.maxUniqueTimeseries: "600000"
+      # TrueNAS publishes some charts (pool usage) in batches with timestamps minutes old
+      search.cacheTimestampOffset: 30m
+    storage:
+      storageClassName: nfs-dynamic-bulk
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 60Gi        # informational on NFS; the dataset quota (300G) is the real limit
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {memory: 2Gi}
+
+vmagent:
+  enabled: true
+  spec:
+    scrapeInterval: 30s
+    extraArgs:
+      promscrape.streamParse: "true"
+      promscrape.dropOriginalLabels: "true"
+    resources:
+      requests: {cpu: 50m, memory: 192Mi}
+      limits: {memory: 768Mi}
+
+vmalert:
+  enabled: true
+  spec:
+    evaluationInterval: 30s
+    extraArgs:
+      external.url: https://grafana.umhomelab.com
+    # LogsQL rules (label vmalert=logs) are evaluated by the separate VMAlert "logs" (logs-alerts.yaml)
+    ruleSelector:
+      matchExpressions:
+        - {key: vmalert, operator: NotIn, values: [logs]}
+    resources:
+      requests: {cpu: 20m, memory: 64Mi}
+      limits: {memory: 256Mi}
+
+# ------------------------------------------------------------------ logs (+ traces)
+vlsingle:
+  enabled: true
+  spec:
+    retentionPeriod: "30d"
+    extraArgs:
+      # Proxmox (rsyslog) and TrueNAS send syslog here (exposed via the "vl-ingest" LoadBalancer service)
+      syslog.listenAddr.tcp: ":5140"
+      syslog.listenAddr.udp: ":5140"
+      syslog.timezone: Europe/Zurich
+      retention.maxDiskSpaceUsageBytes: "80GiB"
+    storage:
+      storageClassName: nfs-dynamic-bulk
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 80Gi
+    resources:
+      requests: {cpu: 50m, memory: 256Mi}
+      limits: {memory: 1Gi}
+
+# Collects all container logs from every node and ships them to VictoriaLogs.
+vlagent:
+  enabled: true
+  spec:
+    k8sCollector:
+      enabled: true
+    resources:
+      requests: {cpu: 20m, memory: 64Mi}
+      limits: {memory: 256Mi}
+
+# ------------------------------------------------------------------ alerting -> ntfy
+alertmanager:
+  enabled: true
+  spec:
+    externalURL: https://grafana.umhomelab.com/alerting/list
+    # mounted at /etc/vm/secrets/ntfy-publisher/token
+    secrets: [ntfy-publisher]
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+  config:
+    route:
+      receiver: ntfy
+      group_by: [alertname, namespace, instance]
+      group_wait: 60s
+      group_interval: 5m
+      repeat_interval: 12h
+      routes:
+        - receiver: blackhole
+          matchers: ['alertname=~"Watchdog|InfoInhibitor"']
+        - receiver: ntfy-critical
+          matchers: ['severity="critical"']
+        # memory category (OOM kills, ...) has its own ntfy topic homelab-memory, not homelab-alerts
+        - receiver: ntfy-memory
+          matchers: ['category="memory"']
+        - receiver: blackhole
+          matchers: ['severity=~"none|info"']   # info: visible in Grafana alerting, not pushed
+    inhibit_rules:
+      - source_matchers: ['severity="critical"']
+        target_matchers: ['severity=~"warning|info"']
+        equal: [alertname, namespace, instance]
+      - source_matchers: ['alertname="InfoInhibitor"']
+        target_matchers: ['severity="info"']
+        equal: [namespace]
+    receivers:
+      - name: blackhole
+      - name: ntfy
+        webhook_configs:
+          # readable title/message from an inline Go template (built by gen script, see README)
+          - url: 'http://ntfy.monitoring.svc/homelab-alerts?template=yes&title=%7B%7Bif+eq+.status+%22firing%22%7D%7D%7B%7Bif+eq+.commonLabels.severity+%22critical%22%7D%7D%F0%9F%9A%A8%7B%7Belse%7D%7D%F0%9F%94%B4%7B%7Bend%7D%7D+%7B%7Bif+.commonAnnotations.title%7D%7D%7B%7B.commonAnnotations.title%7D%7D%7B%7Belse%7D%7D%7B%7B.commonLabels.alertname%7D%7D%7B%7Bend%7D%7D%7B%7Belse%7D%7D%E2%9C%85+Resolved%3A+%7B%7Bif+.commonAnnotations.title%7D%7D%7B%7B.commonAnnotations.title%7D%7D%7B%7Belse%7D%7D%7B%7B.commonLabels.alertname%7D%7D%7B%7Bend%7D%7D%7B%7Bend%7D%7D&message=%7B%7Brange+.alerts%7D%7D%7B%7Bif+.annotations.summary%7D%7D%7B%7B.annotations.summary%7D%7D%7B%7Belse%7D%7D%7B%7B.labels.alertname%7D%7D%7B%7Bend%7D%7D%7B%7Bif+.annotations.description%7D%7D%0A%7B%7B.annotations.description%7D%7D%7B%7Bend%7D%7D%0A%7B%7Bend%7D%7D&priority=default&click=https%3A%2F%2Fgrafana.umhomelab.com%2Falerting%2Flist'
+            send_resolved: true
+            http_config:
+              authorization:
+                credentials_file: /etc/vm/secrets/ntfy-publisher/token
+      - name: ntfy-critical
+        webhook_configs:
+          - url: 'http://ntfy.monitoring.svc/homelab-alerts?template=yes&title=%7B%7Bif+eq+.status+%22firing%22%7D%7D%7B%7Bif+eq+.commonLabels.severity+%22critical%22%7D%7D%F0%9F%9A%A8%7B%7Belse%7D%7D%F0%9F%94%B4%7B%7Bend%7D%7D+%7B%7Bif+.commonAnnotations.title%7D%7D%7B%7B.commonAnnotations.title%7D%7D%7B%7Belse%7D%7D%7B%7B.commonLabels.alertname%7D%7D%7B%7Bend%7D%7D%7B%7Belse%7D%7D%E2%9C%85+Resolved%3A+%7B%7Bif+.commonAnnotations.title%7D%7D%7B%7B.commonAnnotations.title%7D%7D%7B%7Belse%7D%7D%7B%7B.commonLabels.alertname%7D%7D%7B%7Bend%7D%7D%7B%7Bend%7D%7D&message=%7B%7Brange+.alerts%7D%7D%7B%7Bif+.annotations.summary%7D%7D%7B%7B.annotations.summary%7D%7D%7B%7Belse%7D%7D%7B%7B.labels.alertname%7D%7D%7B%7Bend%7D%7D%7B%7Bif+.annotations.description%7D%7D%0A%7B%7B.annotations.description%7D%7D%7B%7Bend%7D%7D%0A%7B%7Bend%7D%7D&priority=urgent&click=https%3A%2F%2Fgrafana.umhomelab.com%2Falerting%2Flist'
+            send_resolved: true
+            http_config:
+              authorization:
+                credentials_file: /etc/vm/secrets/ntfy-publisher/token
+      # OOM kills and other memory alerts (category=memory): topic homelab-memory (ACL of user alerts: homelab*)
+      - name: ntfy-memory
+        webhook_configs:
+          - url: 'http://ntfy.monitoring.svc/homelab-memory?template=yes&title=%7B%7Bif+eq+.status+%22firing%22%7D%7D%7B%7Bif+eq+.commonLabels.severity+%22critical%22%7D%7D%F0%9F%9A%A8%7B%7Belse%7D%7D%F0%9F%94%B4%7B%7Bend%7D%7D+%7B%7Bif+.commonAnnotations.title%7D%7D%7B%7B.commonAnnotations.title%7D%7D%7B%7Belse%7D%7D%7B%7B.commonLabels.alertname%7D%7D%7B%7Bend%7D%7D%7B%7Belse%7D%7D%E2%9C%85+Resolved%3A+%7B%7Bif+.commonAnnotations.title%7D%7D%7B%7B.commonAnnotations.title%7D%7D%7B%7Belse%7D%7D%7B%7B.commonLabels.alertname%7D%7D%7B%7Bend%7D%7D%7B%7Bend%7D%7D&message=%7B%7Brange+.alerts%7D%7D%7B%7Bif+.annotations.summary%7D%7D%7B%7B.annotations.summary%7D%7D%7B%7Belse%7D%7D%7B%7B.labels.alertname%7D%7D%7B%7Bend%7D%7D%7B%7Bif+.annotations.description%7D%7D%0A%7B%7B.annotations.description%7D%7D%7B%7Bend%7D%7D%0A%7B%7Bend%7D%7D&priority=default&click=https%3A%2F%2Fgrafana.umhomelab.com%2Falerting%2Flist'
+            send_resolved: true
+            http_config:
+              authorization:
+                credentials_file: /etc/vm/secrets/ntfy-publisher/token
+
+# ------------------------------------------------------------------ dashboards
+# Keep a lean set. Keys = suffix of the chart's ConfigMaps (vm-dashboard-<key>).
+# Kept: node-exporter-full, kubernetes-views-{global,namespaces,nodes,pods}, kubernetes-system-{api-server,coredns},
+# persistentvolumesusage, alertmanager-overview, victoriametrics-{single-node,vmagent,vmalert}, victorialogs-single-node.
+defaultDashboards:
+  dashboards:
+    # wrong OS / platform
+    nodes-aix: {enabled: false}
+    nodes-darwin: {enabled: false}
+    k8s-resources-windows-cluster: {enabled: false}
+    k8s-resources-windows-namespace: {enabled: false}
+    k8s-resources-windows-pod: {enabled: false}
+    k8s-windows-cluster-rsrc-use: {enabled: false}
+    k8s-windows-node-rsrc-use: {enabled: false}
+    k8s-resources-multicluster: {enabled: false}
+    # no Prometheus server here (VictoriaMetrics instead)
+    prometheus: {enabled: false}
+    prometheus-remote-write: {enabled: false}
+    # duplicates of kept dashboards (kubernetes-views-*, node-exporter-full, kubernetes-system-api-server)
+    apiserver: {enabled: false}
+    kubelet: {enabled: false}
+    nodes: {enabled: false}
+    node-rsrc-use: {enabled: false}
+    node-cluster-rsrc-use: {enabled: false}
+    cluster-total: {enabled: false}
+    namespace-by-pod: {enabled: false}
+    namespace-by-workload: {enabled: false}
+    pod-total: {enabled: false}
+    workload-total: {enabled: false}
+    k8s-resources-cluster: {enabled: false}
+    k8s-resources-namespace: {enabled: false}
+    k8s-resources-node: {enabled: false}
+    k8s-resources-nodes-overview: {enabled: false}
+    k8s-resources-pod: {enabled: false}
+    k8s-resources-workload: {enabled: false}
+    k8s-resources-workloads-namespace: {enabled: false}
+    # internals of the stack itself (not needed day to day)
+    grafana-overview: {enabled: false}
+    victoriametrics-operator: {enabled: false}
+    victorialogs-vlagent: {enabled: false}
+
+# ------------------------------------------------------------------ rules
+defaultRules:
+  rules:
+    # replaced by ProxmoxHostMemoryHigh (rules.yaml): elitedesk-1/-2 have 16 GB RAM and run a 12 GB VM,
+    # so the default 90% threshold fired permanently; 95% for 30m is the real "about to swap" signal
+    NodeMemoryHighUtilization:
+      enabled: false
+  groups:
+    # k3s runs etcd/scheduler/controller-manager inside the k3s server and does not expose their metrics
+    etcd:
+      enabled: false
+    # need apiserver_request_(sli_)duration_seconds_bucket, which we drop to save ~100k series
+    kube-apiserver-burnrate.rules:
+      enabled: false
+    kube-apiserver-histogram.rules:
+      enabled: false
+    kube-apiserver-slos:
+      enabled: false
+    # recording rules over apiserver_request_sli_duration_seconds_bucket (dropped above): always empty
+    kube-apiserver-availability.rules:
+      enabled: false
+
+kubeEtcd:
+  enabled: false
+
+# ------------------------------------------------------------------ cardinality trimming
+# k3s is one binary: the kubelet /metrics endpoint re-exports the whole apiserver/etcd/scheduler registry,
+# so those families are stored twice (~170k series). Keep them only from the apiserver job.
+kubelet:
+  vmScrape:
+    spec:
+      metricRelabelConfigs:
+        - action: labeldrop
+          regex: (uid)
+        - action: labeldrop
+          regex: (id|name)
+        - action: drop
+          source_labels: [__name__]
+          regex: (rest_client_request_duration_seconds_bucket|rest_client_request_duration_seconds_sum|rest_client_request_duration_seconds_count)
+        - action: drop
+          source_labels: [__name__]
+          regex: (apiserver|etcd|scheduler|workqueue|authentication|authorization|aggregator|watch_cache|apiextensions|admission|field_validation|flowcontrol|storage|kubernetes_feature|registered_metrics|cardinality_enforcement)_.*
+
+kubeApiServer:
+  vmScrape:
+    spec:
+      endpoints:
+        - bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          port: https
+          scheme: https
+          tlsConfig:
+            caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            serverName: kubernetes
+          metricRelabelConfigs:
+            # heavy latency/size histograms; _count/_sum and apiserver_request_total are kept
+            - action: drop
+              source_labels: [__name__]
+              regex: (apiserver_request_duration_seconds_bucket|apiserver_request_sli_duration_seconds_bucket|apiserver_request_body_size_bytes_bucket|apiserver_watch_list_duration_seconds_bucket|apiserver_watch_cache_read_wait_seconds_bucket|apiserver_response_sizes_bucket|apiserver_watch_events_sizes_bucket|etcd_request_duration_seconds_bucket)
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+# ------------------------------------------------------------------ exporters
+prometheus-node-exporter:
+  enabled: true
+  resources:
+    requests: {cpu: 10m, memory: 24Mi}
+    limits: {memory: 64Mi}
+
+kube-state-metrics:
+  enabled: true
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+# ------------------------------------------------------------------ grafana
+grafana:
+  enabled: true
+  persistence:
+    enabled: false           # all state in Postgres; dashboards provisioned from this repo/chart
+  # Datasource plugins: the chart only adds the VictoriaLogs / VictoriaMetrics(DS) datasources if listed here
+  plugins:
+    - victoriametrics-logs-datasource
+    - victoriametrics-metrics-datasource
+  sidecar:
+    dashboards:
+      # default /var/lib/grafana/dashboards would shadow the downloaded grafana.com dashboards below
+      folder: /var/lib/grafana/sidecar-dashboards
+  envValueFrom:
+    GF_DATABASE_HOST: {secretKeyRef: {name: grafana-db, key: host}}
+    GF_DATABASE_NAME: {secretKeyRef: {name: grafana-db, key: database}}
+    GF_DATABASE_USER: {secretKeyRef: {name: grafana-db, key: user}}
+    GF_DATABASE_PASSWORD: {secretKeyRef: {name: grafana-db, key: password}}
+  grafana.ini:
+    server:
+      root_url: https://grafana.umhomelab.com
+    database:
+      type: postgres
+      ssl_mode: disable
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+      check_for_plugin_updates: false
+    news:
+      news_feed_enabled: false
+    # Login through Authentik forward-auth (Traefik middleware auth/authentik), like Home Assistant.
+    auth.proxy:
+      enabled: true
+      header_name: X-authentik-username
+      header_property: username
+      auto_sign_up: true
+      headers: "Email:X-authentik-email Name:X-authentik-name"
+      enable_login_token: false
+    auth:
+      disable_login_form: true
+      signout_redirect_url: https://auth.umhomelab.com/flows/-/default/invalidation/
+    users:
+      auto_assign_org_role: Admin
+      allow_sign_up: false
+    unified_alerting:
+      enabled: true
+  # 512Mi was too tight for Grafana 13: it sat at the limit garbage-collecting at 1.5 CPU and failed its
+  # health checks (Traefik "no available server"). GOMEMLIMIT makes the Go GC back off before the hard limit.
+  resources:
+    requests: {cpu: 50m, memory: 384Mi}
+    limits: {memory: 1Gi}
+  env:
+    GOMEMLIMIT: 900MiB
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: homelab
+          orgId: 1
+          folder: Homelab
+          type: file
+          disableDeletion: true
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/homelab
+  # grafana.com dashboards (Node Exporter Full 1860 is already shipped by the chart: same UID, don't add it here)
+  dashboards:
+    homelab:
+      proxmox:
+        gnetId: 10347
+        revision: 5
+        datasource: VictoriaMetrics
+      traefik:
+        gnetId: 17346
+        revision: 9
+        datasource: VictoriaMetrics
+      longhorn:
+        gnetId: 13032
+        revision: 6
+        datasource: VictoriaMetrics
+      cert-manager:
+        gnetId: 20842
+        revision: 3
+        datasource: VictoriaMetrics

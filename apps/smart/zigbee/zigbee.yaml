@@ -5,6 +5,9 @@ metadata:
   namespace: zigbee
 spec:
   replicas: 1
+  strategy:
+    # The SLZB radio accepts one serial-over-TCP client: a rolling update would run two Z2M pods at once
+    type: Recreate
   selector:
     matchLabels:
       app: zigbee
@@ -20,13 +23,23 @@ spec:
         sysctls:
           - name: net.ipv4.ip_unprivileged_port_start
             value: "80"
+      # Reschedule after ~30 s instead of the default 300 s if the node dies (state is on NFS, so any node works)
+      tolerations:
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
       volumes:
         - name: zigbee-nfs
           persistentVolumeClaim:
             claimName: zigbee-nfs
       containers:
         - name: zigbee
-          image: docker.io/koenkk/zigbee2mqtt:2.14.3
+          image: docker.io/koenkk/zigbee2mqtt:2.14.4
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80
@@ -64,6 +77,31 @@ spec:
               value: "80"
             - name: ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED
               value: "true"
+            # Online/offline per device (mains devices pinged every 10 min, battery devices 25 h passive timeout) and a
+            # last_seen timestamp on every message: dead batteries / unplugged lights show up as "unavailable" in HA.
+            # Enabling this restarts Z2M, which flips every entity unavailable -> available: reload the automations
+            # first (event-entity triggers need `not_from: unavailable`, see troubleshooting/2026-11-10-*).
+            - name: ZIGBEE2MQTT_CONFIG_AVAILABILITY_ENABLED
+              value: "true"
+            - name: ZIGBEE2MQTT_CONFIG_ADVANCED_LAST_SEEN
+              value: "ISO_8601"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          startupProbe:
+            tcpSocket:
+              port: 80
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket:
+              port: 80
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
           securityContext:
             privileged: true # Container must run as privileged inside of the pod, required for hardware acceleration
 ---

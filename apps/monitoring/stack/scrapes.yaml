@@ -1,0 +1,110 @@
+# Extra in-cluster scrape targets (picked up by vmagent; the operator selects all namespaces).
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: traefik
+  namespace: monitoring
+spec:
+  namespaceSelector: {matchNames: [default]}
+  selector:
+    matchLabels: {app.kubernetes.io/name: traefik}
+  podMetricsEndpoints:
+    - {port: metrics, path: /metrics}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: longhorn
+  namespace: monitoring
+spec:
+  namespaceSelector: {matchNames: [longhorn-system]}
+  selector:
+    matchLabels: {app: longhorn-manager}
+  podMetricsEndpoints:
+    - {port: manager, path: /metrics}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: cert-manager
+  namespace: monitoring
+spec:
+  namespaceSelector: {matchNames: [cert-manager]}
+  selector:
+    matchLabels: {app.kubernetes.io/name: cert-manager, app.kubernetes.io/component: controller}
+  podMetricsEndpoints:
+    - {port: http-metrics, path: /metrics}
+---
+# MetalLB metrics are behind kube-rbac-proxy, which rejects vmagent's projected token; not scraped
+# (Gatus checks every LoadBalancer service instead).
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: authentik
+  namespace: monitoring
+spec:
+  namespaceSelector: {matchNames: [auth]}
+  selector:
+    matchLabels: {app.kubernetes.io/name: authentik}
+  podMetricsEndpoints:
+    - {port: metrics, path: /metrics}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: ntfy
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: {app: ntfy}
+  endpoints:
+    - {port: metrics, path: /metrics}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: gatus
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: {app: gatus}
+  endpoints:
+    - {port: http, path: /metrics}
+---
+# Matter QR dashboard (apps/smart/matter-qr): cross-check of the Matter server nodes against the dashboard. /metrics is not routed by the ingress.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: matter-qr
+  namespace: monitoring
+spec:
+  namespaceSelector: {matchNames: [matter]}
+  selector:
+    matchLabels: {app: matter-qr}
+  endpoints:
+    - {port: http, path: /metrics}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: pve-exporter-self
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: {app: pve-exporter}
+  endpoints:
+    - {port: http, path: /metrics}
+---
+# AdGuard Home: exporter sidecar (service adguard-web, port metrics)
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: adguard
+  namespace: monitoring
+spec:
+  namespaceSelector: {matchNames: [adguard]}
+  selector:
+    matchLabels: {app: adguard}
+  endpoints:
+    - {port: metrics, path: /metrics, interval: 30s}

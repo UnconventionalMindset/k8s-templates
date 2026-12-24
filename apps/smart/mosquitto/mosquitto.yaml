@@ -5,6 +5,9 @@ metadata:
   namespace: q
 spec:
   replicas: 1
+  strategy:
+    # one broker only: its persistence db lives on NFS, so never run an old and a new pod side by side
+    type: Recreate
   selector:
     matchLabels:
       app: mosquitto
@@ -17,13 +20,23 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+      # Reschedule after ~30 s instead of the default 300 s if the node dies (state is on NFS, so any node works)
+      tolerations:
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
       volumes:
         - name: mosquitto-nfs
           persistentVolumeClaim:
             claimName: mosquitto-nfs
       containers:
         - name: mosquitto
-          image: eclipse-mosquitto:2.0.22
+          image: eclipse-mosquitto:2.0.23
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsUser: 1000
@@ -31,6 +44,21 @@ spec:
           ports:
             - containerPort: 1883
             - containerPort: 9001
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 128Mi
+          readinessProbe:
+            tcpSocket:
+              port: 1883
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 1883
+            periodSeconds: 30
+            failureThreshold: 3
           volumeMounts:
             - name: mosquitto-nfs
               mountPath: /mosquitto/config/

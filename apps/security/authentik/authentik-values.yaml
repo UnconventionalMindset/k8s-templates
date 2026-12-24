@@ -49,10 +49,33 @@ authentik:
 
 server:
   name: "server"
+  replicas: 2
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    # idle ~600-750 MiB, peaks ~950 MiB (24h): 1Gi was OOM-killing the server
+    limits:
+      memory: 1536Mi
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: authentik
+          app.kubernetes.io/component: server
   startupProbe:
     initialDelaySeconds: 35
+    timeoutSeconds: 5
   readinessProbe:
     initialDelaySeconds: 15
+    timeoutSeconds: 5
+  livenessProbe:
+    timeoutSeconds: 5
   volumes:
     - name: authentik-media-nfs
       persistentVolumeClaim:
@@ -63,6 +86,33 @@ server:
       subPath: "media/"
   ingress:
     enabled: false
+
+worker:
+  replicas: 2
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      memory: 1Gi
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: authentik
+          app.kubernetes.io/component: worker
+  # "ak healthcheck" regularly exceeded the default 3s timeout while starting
+  startupProbe:
+    timeoutSeconds: 10
+  readinessProbe:
+    timeoutSeconds: 10
+  livenessProbe:
+    timeoutSeconds: 10
 
 redis:
   enabled: false

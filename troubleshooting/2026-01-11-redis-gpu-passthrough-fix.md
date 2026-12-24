@@ -1,7 +1,7 @@
 # Redis Failure & Node hs Performance Fix
 **Date:** 2026-01-11
 **Status:** Fix Identified & Partially Applied
-**Related Report:** `docs/2026-01-11-node-hs-performance-investigation.md`
+**Related Report:** `troubleshooting/2026-01-11-node-hs-performance-investigation.md`
 
 ## Executive Summary
 Investigation into repeating Redis replica crashes revealed a critical infrastructure issue on node `hs` (homeserver). A broken Intel i3-N305 GPU passthrough configuration was causing a **10.8x virtualization overhead** (40% host CPU usage), leading to `kube-router` networking failures and pod health probe timeouts.

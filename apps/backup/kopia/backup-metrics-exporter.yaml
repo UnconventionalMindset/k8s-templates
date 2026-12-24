@@ -1,0 +1,101 @@
+# Backup visibility: exports the latest Kopia snapshot per source (timestamp + errorCount) to VictoriaMetrics.
+# Read-only: `kopia snapshot list` only, creates no snapshots. Alerts: apps/monitoring/stack/rules.yaml (group "backups").
+# Metrics: homelab_backup_last_snapshot_timestamp_seconds{source}, homelab_backup_last_snapshot_errors{source},
+#          homelab_backup_exporter_last_run_timestamp_seconds
+# Kopia does not log snapshot results (kopia server logs only errors), so the repository itself is the source of truth.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kopia-backup-metrics-script
+  namespace: backup
+data:
+  export.sh: |
+    #!/bin/sh
+    # Exports the latest Kopia snapshot per source to VictoriaMetrics (Prometheus import API).
+    # Read-only against the repository: creates no snapshot.
+    set -eu
+    VM_URL="${VM_URL:-http://vmsingle-vm.monitoring.svc.cluster.local.:8428}"
+    kopia snapshot list --all --json > /tmp/snaps.json 2>/dev/null
+    # one line per snapshot: source path | start time (seconds precision) | errorCount from "stats"
+    awk '
+      {
+        p=$0; t=$0; e=$0
+        sub(/.*"source":\{[^}]*"path":"/, "", p); sub(/".*/, "", p)
+        sub(/.*"startTime":"/, "", t); t=substr(t, 1, 19)
+        sub(/.*"stats":\{[^}]*"errorCount":/, "", e); sub(/[^0-9].*/, "", e)
+        if (p ~ /^\//) print p "|" t "|" e
+      }
+    ' /tmp/snaps.json | sort -t'|' -k1,1 -k2,2 | awk -F'|' '{ last[$1]=$2; err[$1]=$3 } END { for (s in last) print s "|" last[s] "|" err[s] }' > /tmp/latest.txt
+    now=$(date +%s)
+    {
+      while IFS='|' read -r src ts errs; do
+        epoch=$(date -u -d "$ts" +%s 2>/dev/null || echo 0)
+        label=$(echo "$src" | sed 's#^/backups/##; s#/#_#g')
+        echo "homelab_backup_last_snapshot_timestamp_seconds{source=\"$label\"} $epoch"
+        echo "homelab_backup_last_snapshot_errors{source=\"$label\"} $errs"
+      done < /tmp/latest.txt
+      echo "homelab_backup_exporter_last_run_timestamp_seconds $now"
+    } > /tmp/metrics.prom
+    cat /tmp/metrics.prom
+    curl -sf --max-time 20 --data-binary @/tmp/metrics.prom "$VM_URL/api/v1/import/prometheus" && echo "pushed" || echo "push FAILED"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kopia-backup-metrics
+  namespace: backup
+spec:
+  # Hourly, off the snapshot times (apps 05:00, data/pics 05:30, k8s 05:41). Each run reads the B2 repository index.
+  schedule: "17 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            fsGroup: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+            fsGroupChangePolicy: "OnRootMismatch"
+          containers:
+            - name: export
+              image: docker.io/kopia/kopia:0.23.1
+              command: ["sh", "/scripts/export.sh"]
+              env:
+                - name: KOPIA_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: kopia-secret
+                      key: kopia-password
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: kopia-app
+                  mountPath: /app/config
+                  subPath: "config/"
+                - name: kopia-app
+                  mountPath: /app/logs
+                  subPath: "logs/"
+                - name: kopia-app
+                  mountPath: /app/cache
+                  subPath: "cache/"
+                - name: script
+                  mountPath: /scripts
+          volumes:
+            - name: kopia-app
+              persistentVolumeClaim:
+                claimName: kopia-app-nfs
+            - name: script
+              configMap:
+                name: kopia-backup-metrics-script
+                defaultMode: 0555

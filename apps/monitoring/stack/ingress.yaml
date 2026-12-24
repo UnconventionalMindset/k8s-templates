@@ -1,0 +1,27 @@
+# Grafana behind Authentik forward-auth; Grafana trusts X-authentik-username (auth.proxy in values.yaml).
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  ingressClassName: traefik-external
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`grafana.umhomelab.com`) && PathPrefix(`/outpost.goauthentik.io/`)
+      kind: Rule
+      priority: 110
+      services:
+        - name: authentik-server
+          namespace: auth
+          port: 80
+    - match: Host(`grafana.umhomelab.com`)
+      kind: Rule
+      middlewares:
+        - name: authentik
+          namespace: auth
+      services:
+        - name: vm-grafana
+          port: 80
+  tls: {}

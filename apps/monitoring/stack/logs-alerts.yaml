@@ -1,0 +1,139 @@
+# Alerts from log content (VictoriaLogs / LogsQL). Evaluated by the separate vmalert "logs" (VMAlert below),
+# which points at VictoriaLogs; the metrics vmalert ignores these rules (label vmalert=logs, values.yaml).
+# Each rule counts matching log lines in the group interval; keep_firing_for holds the alert so it is not missed.
+# Patterns use ~regex because the apps write ANSI color codes around the level ("\e[37mERR").
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAlert
+metadata:
+  name: logs
+  namespace: monitoring
+spec:
+  image:
+    tag: v1.156.0
+  datasource:
+    url: http://vlsingle-vm.monitoring.svc.cluster.local.:9428
+  notifiers:
+    - url: http://vmalertmanager-vm-0.vmalertmanager-vm.monitoring.svc.cluster.local.:9093
+  remoteWrite:
+    url: http://vmsingle-vm.monitoring.svc.cluster.local.:8428/api/v1/write
+  remoteRead:
+    url: http://vmsingle-vm.monitoring.svc.cluster.local.:8428
+  extraArgs:
+    remoteWrite.disablePathAppend: "true"
+    external.url: https://grafana.umhomelab.com
+  evaluationInterval: 1m
+  selectAllByDefault: false
+  ruleSelector:
+    matchLabels: {vmalert: logs}
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: logs-alerts
+  namespace: monitoring
+  labels: {vmalert: logs}
+spec:
+  groups:
+    - name: logs-jellyfin
+      type: vlogs
+      interval: 15m
+      rules:
+        - alert: JellyfinTranscodeFailing
+          # ffmpeg/transcoder errors in Jellyfin's own log (EPG/guide noise is excluded: it has no "Transcod"/"FFmpeg")
+          expr: 'kubernetes.pod_namespace:jellyfin ~"ERR" (~"Transcod" OR ~"FFmpeg") | stats count() as failures | filter failures:>0'
+          keep_firing_for: 1h
+          labels: {severity: warning}
+          annotations:
+            title: "Jellyfin transcoding is failing"
+            summary: "{{ $value }} transcoding/FFmpeg error(s) in Jellyfin in the last 15 minutes. Check Jellyfin logs (logs.umhomelab.com: kubernetes.pod_namespace:jellyfin ~ERR)."
+    - name: logs-home-assistant
+      type: vlogs
+      # 2 min (was 15): a short Thread/Matter outage used to fall between two evaluations and never alert
+      interval: 2m
+      rules:
+        - alert: HomeAssistantAutomationFailing
+          # "failed to setup triggers/conditions and has been disabled" and "Error executing script" lines
+          expr: 'kubernetes.pod_namespace:hass ~"ERROR" ~"components.automation|helpers.script" | stats count() as failures | filter failures:>0'
+          keep_firing_for: 30m
+          labels: {severity: warning}
+          annotations:
+            title: "Home Assistant automation failed"
+            summary: "{{ $value }} automation error(s) in Home Assistant in the last 2 minutes. A disabled automation does not run until it is fixed (logs.umhomelab.com: kubernetes.pod_namespace:hass ~ERROR)."
+    - name: logs-smart-home
+      type: vlogs
+      interval: 2m
+      rules:
+        - alert: MatterCommandsUnreachable
+          # Home Assistant could not send a command to a Matter/Thread device: the Thread route (wpan0) was down or the device is gone
+          expr: 'kubernetes.pod_namespace:hass (ENETUNREACH OR "Channel is closed" OR "EHOSTUNREACH") | stats count() as failures | filter failures:>0'
+          keep_firing_for: 30m
+          labels: {severity: critical}
+          annotations:
+            title: "Matter/Thread devices unreachable"
+            summary: "{{ $value }} failed Matter command(s) in the last 2 minutes (ENETUNREACH / channel closed). Check the Thread border router (otbr) and wpan0 on its node."
+        - alert: MatterSubscriptionsFlapping
+          # matter-server loses and replaces device subscriptions: weak Thread links or a Thread outage
+          # (regex because matter.js puts colour codes inside the line; 5-6 normal losses/hour are baseline noise)
+          expr: 'kubernetes.pod_namespace:matter ~"Replacing.{0,20}subscription" _time:10m | stats count() as lost | filter lost:>5'
+          keep_firing_for: 30m
+          labels: {severity: warning}
+          annotations:
+            title: "Matter subscriptions are dropping"
+            summary: "{{ $value }} Matter subscriptions were lost and replaced in the last 10 minutes. Thread links are weak or the border router restarted."
+        - alert: MatterNodeCannotSubscribe
+          # matter-server cannot (re)subscribe to one node ("Failed to establish subscription ... [busy]" and then retries
+          # with a growing back-off up to 1 h): the device shows as unavailable in HA while it is still reachable.
+          # 2026-11-10: a module stayed Busy for 8 h after repeated Matter server restarts during a Thread outage.
+          expr: 'kubernetes.pod_namespace:matter ~"Failed to establish.{0,20}subscription" _time:15m | stats count() as failed | filter failed:>1'
+          keep_firing_for: 30m
+          labels: {severity: warning}
+          annotations:
+            title: "Matter node cannot be subscribed"
+            summary: "{{ $value }} failed Matter subscription attempts in the last 15 minutes: a device is unavailable in Home Assistant although it may still be reachable. See troubleshooting/2026-11-10-matter-node-busy.md before restarting Matter or OTBR again (restart churn is what causes this)."
+        - alert: ThreadRadioFailure
+          # otbr-agent aborts when the RCP stops answering (framing error / radio tx timeout): the whole Thread mesh goes down
+          expr: 'kubernetes.pod_namespace:otbr (HandleRcpTimeout OR "Failed to communicate with RCP" OR "Framing error") | stats count() as errors | filter errors:>0'
+          keep_firing_for: 1h
+          labels: {severity: critical}
+          annotations:
+            title: "Thread radio (RCP) failure"
+            summary: "{{ $value }} RCP error(s) from otbr-agent in the last 2 minutes. The Thread mesh and every Matter device drop while it restarts."
+        - alert: ZigbeeDevicesOffline
+          # Mains-powered devices: Zigbee2MQTT publishes availability offline after failed pings; 3+ in 10 minutes = a real problem.
+          # Battery devices are excluded here and judged by ZigbeeBatteryDevicesOffline below.
+          expr: >-
+            kubernetes.pod_namespace:zigbee "availability" "\"state\":\"offline\""
+            NOT ("zigbee2mqtt/Bathroom NodOn/availability" OR "zigbee2mqtt/Bedroom Dial/availability"
+            OR "zigbee2mqtt/Corridor Motion sensor/availability" OR "zigbee2mqtt/Corridor Motion sensor (kitchen)/availability"
+            OR "zigbee2mqtt/Corridor Remote/availability" OR "zigbee2mqtt/Entrance Outdoor sensor/availability"
+            OR "zigbee2mqtt/Kids Outdoor sensor/availability" OR "zigbee2mqtt/Kitchen Hue button/availability"
+            OR "zigbee2mqtt/Kitchen innr Button/availability" OR "zigbee2mqtt/Office Dial/availability"
+            OR "zigbee2mqtt/Passage Motion sensor (kids)/availability" OR "zigbee2mqtt/Passage Motion sensor (master)/availability"
+            OR "zigbee2mqtt/Shower Dial/availability" OR "zigbee2mqtt/Shower NodOn sensor/availability")
+            _time:10m | stats count() as offline | filter offline:>2
+          keep_firing_for: 30m
+          labels: {severity: warning}
+          annotations:
+            title: "Zigbee devices going offline"
+            summary: "{{ $value }} Zigbee offline events in the last 10 minutes. Check Zigbee2MQTT and the coordinator."
+        - alert: ZigbeeBatteryDevicesOffline
+          # Battery devices (incl. both NodOn sensors) are pinged by Zigbee2MQTT, miss the ping while asleep and flap offline on their own.
+          # Judged over one hour instead of 10 minutes. Observed flapping peaked at 9 per clock hour (2026-11-13), so >12 is abnormal.
+          expr: >-
+            kubernetes.pod_namespace:zigbee "availability" "\"state\":\"offline\""
+            ("zigbee2mqtt/Bathroom NodOn/availability" OR "zigbee2mqtt/Bedroom Dial/availability"
+            OR "zigbee2mqtt/Corridor Motion sensor/availability" OR "zigbee2mqtt/Corridor Motion sensor (kitchen)/availability"
+            OR "zigbee2mqtt/Corridor Remote/availability" OR "zigbee2mqtt/Entrance Outdoor sensor/availability"
+            OR "zigbee2mqtt/Kids Outdoor sensor/availability" OR "zigbee2mqtt/Kitchen Hue button/availability"
+            OR "zigbee2mqtt/Kitchen innr Button/availability" OR "zigbee2mqtt/Office Dial/availability"
+            OR "zigbee2mqtt/Passage Motion sensor (kids)/availability" OR "zigbee2mqtt/Passage Motion sensor (master)/availability"
+            OR "zigbee2mqtt/Shower Dial/availability" OR "zigbee2mqtt/Shower NodOn sensor/availability")
+            _time:1h | stats count() as offline | filter offline:>12
+          keep_firing_for: 30m
+          labels: {severity: warning}
+          annotations:
+            title: "Battery Zigbee devices going offline"
+            summary: "{{ $value }} battery Zigbee offline events in the last hour. Routine flapping is about 4-9 per hour; check battery levels and Zigbee2MQTT pings."

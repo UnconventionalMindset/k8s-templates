@@ -152,10 +152,10 @@ k apply -f apps/network/traefik/middlewares/
 k apply -f apps/security/authentik/ingress.yaml
 # TLS secret (authentik-outpost-tls) referenced by the embedded outpost ingress; needs cert-manager + the letsencrypt-production ClusterIssuer
 k apply -f apps/security/authentik/authentik-outpost-tls.yaml
-helm upgrade --install authentik goauthentik/authentik -f apps/security/authentik/authentik-values.yaml -n auth --version 2026.8.3
+helm upgrade --install authentik goauthentik/authentik -f apps/security/authentik/authentik-values.yaml -n auth --version 2026.8.5
 
 # If the embedded outpost does not upgrade automatically, force it:
-kubectl set image deployment/ak-outpost-authentik-embedded-outpost -n auth proxy=ghcr.io/goauthentik/proxy:2026.8.3
+kubectl set image deployment/ak-outpost-authentik-embedded-outpost -n auth proxy=ghcr.io/goauthentik/proxy:2026.8.5
 
 # To get a long lived token for authentik: kubectl get secret jac -n dashboard -o jsonpath={".data.token"} | base64 -d
 ```
@@ -174,7 +174,7 @@ k apply -f apps/interfaces/headlamp/ingress.yaml
 helm repo add skyhook https://skyhook-io.github.io/helm-charts
 helm repo update
 k apply -f apps/interfaces/radar/namespace.yaml
-helm upgrade --install radar skyhook/radar --namespace radar -f apps/interfaces/radar/values.yaml --version 1.19.0
+helm upgrade --install radar skyhook/radar --namespace radar -f apps/interfaces/radar/values.yaml --version 1.20.2
 k apply -f apps/interfaces/radar/ingress.yaml
 ```
 
@@ -202,29 +202,36 @@ k apply -f apps/smart/mosquitto/
 k apply -f apps/smart/zigbee/
 ```
 
+Automation trigger patterns (device vs. state vs. event triggers), the `area_id:` target silent-failure trap, and how to debug a `hass` automation live via `kubectl exec`: [troubleshooting/2026-11-10-hass-zigbee2mqtt-automation-triggers.md](troubleshooting/2026-11-10-hass-zigbee2mqtt-automation-triggers.md)
+
 ### OpenThread Border Router + Matter server
 
 Radios on the SLZB-MR3 (192.168.31.88): **EFR32MG24 (port 6638, "Thread to remote OTBR" mode) = Thread/Matter**, **CC2674P10 (port 7638) = Zigbee (zigbee2mqtt, do not touch)**. Only one client may use a radio: stop any other OTBR (e.g. the Home Assistant add-on) before starting this one.
 
-Both run with `hostNetwork` (Thread routing, mDNS, Matter multicast) and are pinned to node `e2`, so they share the node's network. State lives on the NAS (`/mnt/ssd120/apps/otbr`, `/mnt/ssd120/apps/matter`, static NFS PVs like the other apps).
+Both use `hostNetwork` (Thread routing, mDNS, Matter multicast). OTBR prefers node `e2` but can run on any node. Matter is not pinned to OTBR's node: it reaches Thread through the route OTBR advertises on the LAN, so the node Matter runs on needs `accept_ra=2` and `accept_ra_rt_info_max_plen=64` on `ens18`. State lives on the NAS (`/mnt/ssd120/apps/otbr`, `/mnt/ssd120/apps/matter`, static NFS PVs like the other apps).
+
+**Current border router (2026-11-23): `otbr-bnutzer`.** It runs the [bnutzer/otbr-tcp](https://github.com/bnutzer/docker-otbr-tcp) image (agent 0.3.0, pinned by digest in `apps/smart/otbr/otbr-bnutzer.yaml`) and connects to the SLZB-MR3's Thread RCP over TCP `192.168.31.88:6638` (`socat` in the image makes it a serial tty). It replaces the earlier `otbr` deployment (`openthread/otbr` plus the Python bridge), which is kept at 0 replicas in `otbr.yaml` for rollback. This is a trial: only one of the two may run at a time, because both use the same radio and the Thread state in NFS `thread/`.
 
 ```
 # 1. On TrueNAS: create the folders AND one NFS share per folder (hosts 192.168.31.191/.192/.193, mapall core:core), otherwise the pods stay in ContainerCreating with "No such file or directory"
 #    /mnt/ssd120/apps/otbr   /mnt/ssd120/apps/matter
-k apply -f apps/smart/otbr/
+k apply -f apps/smart/otbr/namespace.yaml -f apps/smart/otbr/otbr-volume.yaml -f apps/smart/otbr/otbr-bnutzer.yaml -f apps/smart/otbr/otbr-bnutzer-service.yaml
 k apply -f apps/smart/matter/
 ```
 
-- OTBR: REST API `http://192.168.31.192:8081` (unauthenticated, LAN only), web UI `:8082`. The image has no socat, so a small python bridge (ConfigMap `otbr-radio-bridge`) connects the radio's TCP port to `otbr-agent`. The Thread dataset is persisted in the NFS folder `thread/`.
+Do **not** use `k apply -f apps/smart/otbr/` while `otbr-bnutzer` is active: `otbr.yaml` still has `replicas: 1` for the old `otbr` deployment, so it would start a second border router on the same radio and state.
+
+- OTBR: REST API `http://192.168.31.192:8081` (unauthenticated, LAN only), web UI `thread.umhomelab.com` (Authentik login). The Thread dataset is persisted in the NFS folder `thread/`. The Service `otbr` selects the bnutzer pods, so both `otbr` and `otbr-bnutzer` answer on `:8081`. Gatus checks `otbr-bnutzer.otbr.svc:8081`.
+- The bnutzer image has `socat` built in. The Python bridge ConfigMap `otbr-radio-bridge` belongs only to the old `otbr` deployment.
 - Matter server: [matterjs-server](https://github.com/matter-js/matterjs-server) (the same implementation as the Home Assistant "Matter Server" add-on), WebSocket `ws://192.168.31.192:5580/ws`, dashboard `http://192.168.31.192:5580`. Data in the NFS folder `matterjs/`. `VENDOR_ID`/`FABRIC_ID` (4939 / 2) define the fabric identity and the storage folder `server-2-134b`: never change them once devices are paired.
-- Restart with `k -n otbr rollout restart deploy/otbr` (not `delete pod`: the old pod would still hold the radio when the new one starts).
+- Restart with `k -n otbr rollout restart deploy/otbr-bnutzer` (not `delete pod`: the old pod would still hold the radio when the new one starts). Switching back to the old image means scaling `otbr-bnutzer` to 0 first, then `otbr` to 1.
 - Add to Home Assistant: Settings, Devices & services, add **Open Thread Border Router** with URL `http://192.168.31.192:8081`, add **Matter** (untick "Use the official Matter Server app") with URL `ws://192.168.31.192:5580/ws`. The Thread integration then offers the border router's dataset as preferred network.
 
 #### Migrating Thread + Matter from the Home Assistant add-ons
 Used to move from HA OS add-ons (OpenThread Border Router + Matter Server) to the pods above. Keep the add-ons installed (set to manual boot) for rollback.
 1. Back up the add-ons in HA (or use the backup API) and save the Thread dataset (`otbr/info` websocket command, `active_dataset_tlvs`). The dataset is a secret.
 2. Stop the **Matter Server add-on**, take a cold backup, and copy the add-on's `/data` folder into the NAS folder `matterjs/` (a helper pod mounting the `matter-nfs` PVC). Check the add-on's storage folder name (`server-<fabric>-<vendor hex>`) and set `FABRIC_ID`/`VENDOR_ID` to match, then start the pod. Verify `compressed_fabric_id` and the node count over the WebSocket (`get_nodes`).
-3. Stop the **OpenThread Border Router add-on**, start the `otbr` pod, then import the dataset: `ot-ctl dataset set active <TLV>`, `ot-ctl ifconfig up`, `ot-ctl thread start`. `ot-ctl state` should become `router` and `ot-ctl neighbor table` list the existing Thread devices (no re-pairing needed).
+3. Stop the **OpenThread Border Router add-on**, start the active border router (`otbr-bnutzer`, see above), then import the dataset: `ot-ctl dataset set active <TLV>`, `ot-ctl ifconfig up`, `ot-ctl thread start`. `ot-ctl state` should become `router` and `ot-ctl neighbor table` list the existing Thread devices (no re-pairing needed).
 4. Point the target Home Assistant at the new URLs (above). Disable the Matter/OTBR entries of the old Home Assistant, otherwise it keeps restarting its add-ons and two controllers fight over the same fabric/radio.
 5. Zigbee is not part of this: ZHA/zigbee2mqtt stay on the CC2674P10.
 
@@ -348,11 +355,12 @@ k apply -f apps/admin/guaca/guaca.yaml
 ```
 
 ### VaultWarden
+Uses the [guerzon/vaultwarden](https://github.com/guerzon/vaultwarden) chart (tracks upstream `appVersion` 1:1, unlike the previous gabe565 chart). DB/admin creds live only in the `vaultwarden-creds` secret, referenced via `database.existingSecret`/`adminToken.existingSecret` — never in values.yaml.
 ```
-helm repo add gabe565 https://charts.gabe565.com
+helm repo add guerzon https://guerzon.github.io/vaultwarden
 helm repo update
 k apply -f secrets/vaultwarden.secret.yaml
-helm upgrade --install -n auth vaultwarden gabe565/vaultwarden --values apps/security/vaultwarden/vaultwarden-values.yaml --version 0.16.1
+helm upgrade --install -n auth vaultwarden guerzon/vaultwarden --values apps/security/vaultwarden/vaultwarden-values.yaml --version 0.46.4
 k apply -f apps/security/vaultwarden/ingress.yaml
 ```
 
