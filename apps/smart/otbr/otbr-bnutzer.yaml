@@ -35,7 +35,7 @@ spec:
         - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
       containers:
         - name: otbr
-          image: bnutzer/otbr-tcp@sha256:eea856e9ec1e1cd938fe56077308bfa485574db6d0d5ff8427c96b922c38fd83   # v2-20261109 (agent 0.3.0-f878579)
+          image: bnutzer/otbr-tcp@sha256:73ab4f4a0f2714dcbeacb1b8aef52d72b32f9b6d9a38daecd6fd8329949c6130   # v2-20261109 (agent 0.3.0-f878579)
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
