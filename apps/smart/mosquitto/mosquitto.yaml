@@ -36,7 +36,7 @@ spec:
             claimName: mosquitto-nfs
       containers:
         - name: mosquitto
-          image: eclipse-mosquitto:2.0.23
+          image: eclipse-mosquitto:2.1.4-alpine
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsUser: 1000

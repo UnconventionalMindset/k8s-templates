@@ -49,7 +49,7 @@ spec:
             claimName: hass-nfs
       containers:
         - name: hass
-          image: docker.io/homeassistant/home-assistant:2026.12.2
+          image: docker.io/homeassistant/home-assistant:2026.12.3
           imagePullPolicy: "IfNotPresent"
           # Overrides the image entrypoint (/init, s6). Unset UV_SYSTEM_PYTHON so HA installs custom
           # requirements per-user instead of into the root-owned system site-packages. Rollback: delete this line.

@@ -42,7 +42,7 @@ spec:
       initContainers:
         # Copies the image's nginx defaults into writable volumes. Runs as the same non-root user as the app.
         - name: nginx-seed
-          image: ghcr.io/homarr-labs/homarr:v2.14.0
+          image: ghcr.io/homarr-labs/homarr:v2.17.1
           command: ["sh", "-c"]
           # /etc/nginx is copied from the image (config template, mime.types). /var/lib/nginx is recreated
           # with the layout nginx expects: tmp/ for request bodies, and symlinks the image ships with
@@ -66,7 +66,7 @@ spec:
               mountPath: /seed/var-lib-nginx
       containers:
         - name: homarr
-          image: ghcr.io/homarr-labs/homarr:v2.14.0
+          image: ghcr.io/homarr-labs/homarr:v2.17.1
           securityContext:
             runAsGroup: 1000
             runAsNonRoot: true
