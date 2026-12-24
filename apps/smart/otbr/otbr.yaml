@@ -140,7 +140,7 @@ spec:
       containers:
         - name: otbr
           # tag + digest so Renovate can raise PRs for new builds (the image only publishes `latest`)
-          image: openthread/otbr:latest@sha256:cada244b39d1f43cb12d5f93694b4621db3b51c28219a05bbffac0f898d1403e
+          image: openthread/otbr:latest@sha256:462fecfce9aead698dfed7dbbdfec693e8472f9ddeac512d6947f97a6abe7495
           imagePullPolicy: IfNotPresent
           args:
             - --radio-url
